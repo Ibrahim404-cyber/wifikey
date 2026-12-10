@@ -58,6 +58,7 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -96,8 +97,8 @@ fun WifiApp(vm: WifiViewModel = viewModel()) {
             granted = hasLocationPermission(context)
             if (granted) {
                 locationOn = isLocationEnabled(context)
-                vm.startScanning()
                 vm.syncData()
+                vm.startScanning()
             }
         }
 
@@ -107,17 +108,24 @@ fun WifiApp(vm: WifiViewModel = viewModel()) {
                 if (event == Lifecycle.Event.ON_RESUME) {
                     val g = hasLocationPermission(context)
                     val l = isLocationEnabled(context)
-                    val first = !granted || !locationOn
+                    val newlyReady = (g && l) && !(granted && locationOn)
                     granted = g
                     locationOn = l
-                    if (g && l && first) {
-                        vm.startScanning()
+                    if (g && l) {
                         vm.syncData()
+                        if (newlyReady) vm.startScanning()
                     }
                 }
             }
             lifecycleOwner.lifecycle.addObserver(obs)
             onDispose { lifecycleOwner.lifecycle.removeObserver(obs) }
+        }
+
+        LaunchedEffect(Unit) {
+            if (hasLocationPermission(context) && isLocationEnabled(context)) {
+                vm.syncData()
+                vm.startScanning()
+            }
         }
 
         when {

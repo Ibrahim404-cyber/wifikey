@@ -75,7 +75,6 @@ class WifiViewModel(app: Application) : AndroidViewModel(app) {
                 repo.commit(c.server)
                 knownFlow.value = c.server
                 _state.update { it.copy(knownCount = c.server.size) }
-                startScanning()
             }
         }
     }
