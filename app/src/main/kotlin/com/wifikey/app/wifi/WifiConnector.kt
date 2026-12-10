@@ -31,10 +31,13 @@ object WifiConnector {
 
         val wm = context.applicationContext.getSystemService(Context.WIFI_SERVICE) as WifiManager
         val builder = WifiNetworkSuggestion.Builder().setSsid(ssid)
+        // WifiNetworkSuggestion supports Open / WPA2 / WPA3 only (no WEP setter).
+        // WEP (and anything else) falls back to WPA2; truly-open networks take the
+        // no-passphrase path in the caller when security == "OPEN".
         val caps = security.uppercase()
         when {
+            caps.contains("OPEN") -> { /* open network — no passphrase */ }
             caps.contains("WPA3") || caps.contains("SAE") -> builder.setWpa3Passphrase(password)
-            caps.contains("WEP") -> builder.setWepPassphrase(password)
             else -> builder.setWpa2Passphrase(password)
         }
         val status = wm.addNetworkSuggestions(listOf(builder.build()))
