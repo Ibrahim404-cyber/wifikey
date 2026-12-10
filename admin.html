@@ -1,0 +1,295 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>WiFi Key — Admin Panel</title>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<style>
+  :root{
+    --bg:#0b1220; --panel:#111a2c; --panel2:#16233a; --line:#22304a;
+    --txt:#e6edf7; --muted:#8aa0bf; --acc:#38bdf8; --acc2:#0ea5e9;
+    --ok:#34d399; --err:#f87171; --warn:#fbbf24;
+  }
+  *{box-sizing:border-box;margin:0;padding:0}
+  body{font-family:ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
+       background:var(--bg);color:var(--txt);min-height:100vh;padding:24px;font-size:15px}
+  .wrap{max-width:1080px;margin:0 auto}
+  h1{font-size:22px;letter-spacing:-.3px}
+  .sub{color:var(--muted);font-size:13px;margin:4px 0 20px}
+  .card{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:18px;margin-bottom:18px}
+  .row{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
+  .spread{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap}
+  input,select,textarea{background:var(--panel2);border:1px solid var(--line);color:var(--txt);
+       border-radius:9px;padding:10px 12px;font-size:14px;outline:none;width:100%;font-family:inherit}
+  input:focus,select:focus,textarea:focus{border-color:var(--acc)}
+  label{font-size:12px;color:var(--muted);display:block;margin-bottom:5px}
+  .field{flex:1;min-width:160px}
+  button{cursor:pointer;border:none;border-radius:9px;padding:10px 16px;font-size:14px;font-weight:600;
+       background:var(--acc2);color:#fff;transition:filter .15s}
+  button:hover{filter:brightness(1.1)}
+  button.ghost{background:transparent;border:1px solid var(--line);color:var(--txt)}
+  button.danger{background:var(--err)}
+  button.small{padding:6px 10px;font-size:12px}
+  table{width:100%;border-collapse:collapse;font-size:14px}
+  th{color:var(--muted);font-size:11px;text-transform:uppercase;letter-spacing:.5px;text-align:left;
+       padding:8px;border-bottom:1px solid var(--line)}
+  td{padding:10px 8px;border-bottom:1px solid var(--line);vertical-align:middle}
+  tr:hover td{background:rgba(56,189,248,.04)}
+  .mono{font-family:ui-monospace,SFMono-Regular,Menlo,monospace}
+  .chip{display:inline-block;padding:3px 9px;border-radius:99px;font-size:11px;font-weight:600}
+  .chip.on{background:rgba(52,211,153,.15);color:var(--ok)}
+  .chip.off{background:rgba(248,113,113,.15);color:var(--err)}
+  .badge{color:var(--acc);font-size:13px}
+  .hidden{display:none}
+  .toast{position:fixed;bottom:24px;left:50%;transform:translateX(-50%);
+       background:var(--panel2);border:1px solid var(--line);padding:12px 20px;border-radius:10px;
+       font-size:14px;z-index:99;max-width:90vw}
+  .toast.ok{border-color:var(--ok)} .toast.err{border-color:var(--err)}
+  .muted{color:var(--muted)} .mt{margin-top:10px} .mb{margin-bottom:10px}
+  details{color:var(--muted);font-size:12px;margin-top:16px}
+  details summary{cursor:pointer;color:var(--acc)}
+  code{background:var(--panel2);padding:1px 5px;border-radius:5px;font-size:12px}
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <!-- ===================== LOGIN ===================== -->
+  <div id="authView" class="card">
+    <h1>🔑 WiFi Key — Admin Panel</h1>
+    <p class="sub">Sign in to manage SSID / BSSID / Password entries. Only admin emails can write.</p>
+    <div class="row">
+      <div class="field"><label>Email</label>
+        <input id="email" type="email" placeholder="you@example.com" /></div>
+      <div class="field"><label>Password</label>
+        <input id="pass" type="password" placeholder="••••••••" /></div>
+    </div>
+    <div class="row mt">
+      <button id="btnLogin">Sign in</button>
+      <div class="muted">or</div>
+      <button class="ghost" id="btnSignup">Sign up (then I'll promote you)</button>
+    </div>
+    <p id="authMsg" class="mt"></p>
+  </div>
+
+  <!-- ===================== DASHBOARD ===================== -->
+  <div id="appView" class="hidden">
+    <div class="spread mb">
+      <div>
+        <h1>🔑 WiFi Key — Admin</h1>
+        <p class="sub">Signed in as <span id="who" class="badge"></span> · <span id="roleBadge" class="chip off">checking…</span></p>
+      </div>
+      <button class="ghost" id="btnLogout">Log out</button>
+    </div>
+
+    <div id="notAdminView" class="card hidden">
+      <p><b>You're not an admin yet.</b></p>
+      <p class="muted mt">Ask the owner to add your email to the admin allow-list, or use an admin account.</p>
+    </div>
+
+    <div id="adminView" class="hidden">
+      <!-- stats -->
+      <div class="card spread">
+        <div><div class="muted">Total networks</div><div style="font-size:26px;font-weight:800" id="statTotal">—</div></div>
+        <div><div class="muted">Active</div><div style="font-size:26px;font-weight:800;color:var(--ok)" id="statActive">—</div></div>
+        <div><div class="muted">Hidden</div><div style="font-size:26px;font-weight:800;color:var(--warn)" id="statInactive">—</div></div>
+      </div>
+
+      <!-- add form -->
+      <div class="card">
+        <h1 style="font-size:17px;margin-bottom:12px">➕ Add network</h1>
+        <div class="row">
+          <div class="field"><label>SSID *</label><input id="inSsid" placeholder="HomeWiFi" /></div>
+          <div class="field"><label>BSSID (MAC)</label><input id="inBssid" class="mono" placeholder="AA:BB:CC:DD:EE:FF" /></div>
+          <div class="field"><label>Password *</label><input id="inPass" placeholder="secret123" /></div>
+          <div class="field"><label>Security</label>
+            <select id="inSec">
+              <option>WPA2</option><option>WPA3</option><option>WPA</option><option>WEP</option><option>OPEN</option>
+            </select></div>
+        </div>
+        <div class="row mt">
+          <div class="field"><label>Note</label><input id="inNote" placeholder="optional" /></div>
+          <div class="field" style="max-width:140px">
+            <label>Active</label>
+            <select id="inActive"><option value="true">Yes</option><option value="false">No</option></select></div>
+          <button id="btnAdd" style="align-self:flex-end">Add → live</button>
+        </div>
+        <div class="muted mt" style="font-size:12px">Changes go live instantly — the app picks them up as a <b>patch update</b> next time a user is online.</div>
+      </div>
+
+      <!-- bulk -->
+      <div class="card">
+        <h1 style="font-size:17px;margin-bottom:6px">📥 Bulk import</h1>
+        <p class="muted mb" style="font-size:12px">One per line: <code>SSID,BSSID,Password,Security</code> (BSSID & Security optional)</p>
+        <textarea id="bulk" rows="4" placeholder="HomeWiFi,AA:BB:CC:DD:EE:FF,mypass,WPA2&#10;Office,BB:CC:DD:EE:FF:00,pass2"></textarea>
+        <button class="mt" id="btnBulk">Import all</button>
+      </div>
+
+      <!-- table -->
+      <div class="card">
+        <h1 style="font-size:17px;margin-bottom:12px">📡 Network database</h1>
+        <div style="overflow-x:auto">
+        <table>
+          <thead><tr>
+            <th>SSID</th><th>BSSID</th><th>Password</th><th>Security</th><th>Active</th><th>Updated</th><th></th>
+          </tr></thead>
+          <tbody id="rows"></tbody>
+        </table>
+        </div>
+      </div>
+
+      <!-- admins -->
+      <div class="card">
+        <h1 style="font-size:17px;margin-bottom:12px">👥 Admin allow-list</h1>
+        <ul id="adminList" style="list-style:none"></ul>
+        <div class="row mt">
+          <div class="field"><input id="admEmail" type="email" placeholder="new-admin@example.com" /></div>
+          <button id="btnAddAdmin">Add admin</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <details>
+    <summary>Config source (all values were extracted / provisioned)</summary>
+    <p>
+      Supabase URL: <code>https://fuptnjprvcmzpmqrrntz.supabase.co</code><br/>
+      Publishable (anon) key: <code>sb_publishable_RoumzuVEQPkozYg_vXHe8w__osKmVSp</code><br/>
+      Table: <code>public.wifi_passwords</code> (ssid, bssid, password, security, note, active, created_at, updated_at)<br/>
+      Auth: email/password (auto-confirm on). Admin check: RPC <code>is_admin()</code> vs <code>public.admins</code> table.
+    </p>
+  </details>
+</div>
+
+<div id="toast" class="toast hidden"></div>
+
+<script>
+const URL = "https://fuptnjprvcmzpmqrrntz.supabase.co";
+const KEY = "sb_publishable_RoumzuVEQPkozYg_vXHe8w__osKmVSp";
+const sb = supabase.createClient(URL, KEY);
+
+const $ = id => document.getElementById(id);
+let toastTimer = null;
+function toast(msg, ok=true){ const t=$("toast"); t.textContent=msg; t.className="toast "+(ok?"ok":"err");
+  clearTimeout(toastTimer); toastTimer=setTimeout(()=>t.className="toast hidden",3000); }
+
+function show(el){ el.classList.remove("hidden"); }
+function hide(el){ el.classList.add("hidden"); }
+
+// ---------- auth ----------
+async function refreshSession(){
+  const { data:{ user } } = await sb.auth.getUser();
+  if(!user){ hide($("appView")); show($("authView")); return false; }
+  show($("appView")); hide($("authView")); $("who").textContent = user.email;
+  const { data:admin, error } = await sb.rpc("is_admin");
+  const ok = !error && admin===true;
+  $("roleBadge").textContent = ok ? "ADMIN" : "NOT ADMIN";
+  $("roleBadge").className = "chip " + (ok?"on":"off");
+  if(ok){ hide($("notAdminView")); show($("adminView")); await loadData(); }
+  else { show($("notAdminView")); hide($("adminView")); }
+  return true;
+}
+
+$("btnLogin").onclick = async () => {
+  const { error } = await sb.auth.signInWithPassword({ email:$("email").value.trim(), password:$("pass").value });
+  if(error){ $("authMsg").textContent = error.message; return; }
+  $("authMsg").textContent=""; $("pass").value=""; await refreshSession();
+};
+$("btnSignup").onclick = async () => {
+  const { data, error } = await sb.auth.signUp({ email:$("email").value.trim(), password:$("pass").value });
+  if(error){ $("authMsg").textContent = error.message; return; }
+  $("authMsg").textContent = "Signed up — ask the owner to add you to the admin allow-list.";
+};
+$("btnLogout").onclick = async () => { await sb.auth.signOut(); location.reload(); };
+
+// ---------- data ----------
+async function loadData(){
+  // networks
+  const { data, error } = await sb.from("wifi_passwords").select("*").order("ssid", {ascending:true});
+  if(error){ toast("load failed: "+error.message, false); return; }
+  let active=0, hidden=0;
+  $("rows").innerHTML = data.map(r => {
+    if(r.active) active++; else hidden++;
+    const upd = (r.updated_at||"").slice(0,10);
+    return `<tr>
+      <td><b>${esc(r.ssid)}</b>${r.note?`<div class="muted" style="font-size:11px">${esc(r.note)}</div>`:""}</td>
+      <td class="mono muted">${esc(r.bssid||"—")}</td>
+      <td class="mono">${esc(r.password)}</td>
+      <td>${esc(r.security||"WPA2")}</td>
+      <td><span class="chip ${r.active?"on":"off"}">${r.active?"on":"off"}</span></td>
+      <td class="muted">${upd}</td>
+      <td>
+        <button class="small" onclick="toggle('${r.id}', ${!r.active})">${r.active?"hide":"show"}</button>
+        <button class="small ghost" onclick="del('${r.id}')">✕</button>
+      </td></tr>`;
+  }).join("");
+  $("statTotal").textContent = data.length;
+  $("statActive").textContent = active;
+  $("statInactive").textContent = hidden;
+
+  // admins
+  const { data:admins } = await sb.from("admins").select("*").order("email");
+  $("adminList").innerHTML = (admins||[]).map(a =>
+    `<li class="row" style="justify-content:space-between;padding:6px 0;border-bottom:1px solid var(--line)">
+      <span class="mono">${esc(a.email)}</span>
+      <button class="small danger" onclick="delAdmin('${esc(a.email)}')">remove</button></li>`).join("");
+}
+
+async function addRow(ssid,bssid,password,security,note,active){
+  const { error } = await sb.from("wifi_passwords").insert({
+    ssid, bssid: bssid||null, password, security, note: note||null, active
+  });
+  if(error) toast("add failed: "+error.message, false); else { toast("Added ✓"); clearForm(); await loadData(); }
+}
+
+$("btnAdd").onclick = () => {
+  const ssid=$("inSsid").value.trim(), pw=$("inPass").value;
+  if(!ssid || !pw){ toast("SSID and Password are required", false); return; }
+  addRow(ssid, $("inBssid").value.trim(), pw, $("inSec").value, $("inNote").value.trim(), $("inActive").value==="true");
+};
+
+$("btnBulk").onclick = async () => {
+  const lines = $("bulk").value.split("\n").map(l=>l.trim()).filter(Boolean);
+  const rows = lines.map(l => {
+    const p = l.split(",").map(x=>x.trim());
+    return { ssid:p[0], bssid:p[1]||null, password:p[2]||"", security:p[3]||"WPA2", note:null, active:true };
+  }).filter(r => r.ssid && r.password);
+  if(!rows.length){ toast("No valid rows", false); return; }
+  const { error } = await sb.from("wifi_passwords").insert(rows);
+  if(error) toast("import failed: "+error.message, false);
+  else { toast(`Imported ${rows.length} ✓`); $("bulk").value=""; await loadData(); }
+};
+
+window.toggle = async (id, active) => {
+  const { error } = await sb.from("wifi_passwords").update({ active }).eq("id", id);
+  if(error) toast("update failed: "+error.message, false); else await loadData();
+};
+window.del = async id => {
+  if(!confirm("Delete this network?")) return;
+  const { error } = await sb.from("wifi_passwords").delete().eq("id", id);
+  if(error) toast("delete failed: "+error.message, false); else { toast("Deleted"); await loadData(); }
+};
+
+$("btnAddAdmin").onclick = async () => {
+  const email = $("admEmail").value.trim();
+  if(!email){ return; }
+  const { error } = await sb.from("admins").insert({ email });
+  if(error) toast("add admin failed: "+error.message, false);
+  else { toast("Admin added ✓"); $("admEmail").value=""; await loadData(); }
+};
+window.delAdmin = async email => {
+  if(!confirm("Remove admin "+email+"?")) return;
+  const { error } = await sb.from("admins").delete().eq("email", email);
+  if(error) toast("remove failed: "+error.message, false); else await loadData();
+};
+
+function esc(s){ return String(s??"").replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c])); }
+function clearForm(){ ["inSsid","inBssid","inPass","inNote"].forEach(id=>$(id).value=""); }
+
+// ---------- boot ----------
+refreshSession();
+sb.auth.onAuthStateChange(() => refreshSession());
+</script>
+</body>
+</html>

@@ -1,0 +1,22 @@
+# Gradle
+.gradle/
+build/
+local.properties
+captures/
+
+# Android Studio / IntelliJ
+*.iml
+.idea/
+.DS_Store
+
+# Keystore / secrets — NEVER commit
+*.jks
+*.keystore
+keystore.properties
+keys.json
+src/keys.json
+secrets/
+*.secret
+
+# Supabase local python env
+__pycache__/
