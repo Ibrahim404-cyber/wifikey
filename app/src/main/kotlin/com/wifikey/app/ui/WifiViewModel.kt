@@ -4,6 +4,8 @@ import android.app.Application
 import android.net.wifi.ScanResult
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.wifikey.app.data.AuthRepository
+import com.wifikey.app.data.AuthResult
 import com.wifikey.app.data.WifiPassword
 import com.wifikey.app.data.WifiRepository
 import com.wifikey.app.wifi.WifiScanner
@@ -32,9 +34,22 @@ data class UiState(
     val revealed: Set<String> = emptySet(),
 )
 
+sealed interface AuthState {
+    data object Loading : AuthState
+    data object Guest : AuthState
+    data class Authed(val email: String) : AuthState
+}
+
+data class AuthUi(
+    val state: AuthState = AuthState.Loading,
+    val busy: Boolean = false,
+    val error: String? = null,
+)
+
 class WifiViewModel(app: Application) : AndroidViewModel(app) {
 
     private val repo = WifiRepository(app)
+    private val authRepo = AuthRepository(app)
     private val scanner = WifiScanner(app)
     private val knownFlow = MutableStateFlow<List<WifiPassword>>(emptyList())
     private var pending: List<WifiPassword>? = null
@@ -42,12 +57,45 @@ class WifiViewModel(app: Application) : AndroidViewModel(app) {
     private val _state = MutableStateFlow(UiState())
     val state: StateFlow<UiState> = _state.asStateFlow()
 
+    private val _auth = MutableStateFlow(AuthUi())
+    val auth: StateFlow<AuthUi> = _auth.asStateFlow()
+
     init {
         viewModelScope.launch {
             knownFlow.value = repo.loadCache()
             _state.update { it.copy(knownCount = knownFlow.value.size) }
+            val s = authRepo.currentSession()
+            _auth.value = _auth.value.copy(
+                state = if (s != null) AuthState.Authed(s.email) else AuthState.Guest
+            )
         }
     }
+
+    /* ------------------------------ auth ------------------------------ */
+
+    fun login(email: String, password: String) = authAction { authRepo.signIn(email, password) }
+    fun signup(email: String, password: String) = authAction { authRepo.signUp(email, password) }
+
+    private fun authAction(block: suspend () -> AuthResult) {
+        viewModelScope.launch {
+            _auth.update { it.copy(busy = true, error = null) }
+            val r = block()
+            if (r.success) _auth.value = AuthUi(AuthState.Authed(r.email))
+            else _auth.update { it.copy(busy = false, error = r.message) }
+        }
+    }
+
+    fun clearAuthError() = _auth.update { it.copy(error = null) }
+
+    fun logout() {
+        viewModelScope.launch {
+            authRepo.signOut()
+            _auth.value = AuthUi(AuthState.Guest)
+            _state.value = UiState()
+        }
+    }
+
+    /* ------------------------------ scanning ------------------------------ */
 
     fun startScanning() {
         if (!scanner.isWifiEnabled) {
@@ -57,12 +105,24 @@ class WifiViewModel(app: Application) : AndroidViewModel(app) {
         _state.update { it.copy(scanning = true, wifiOff = false) }
         viewModelScope.launch {
             scanner.scanFlow().collect { results ->
-                _state.update { state ->
-                    state.copy(networks = buildNetworks(results, knownFlow.value), scanning = false)
+                _state.update { st ->
+                    st.copy(networks = buildNetworks(results, knownFlow.value), scanning = false)
                 }
             }
         }
     }
+
+    /** Pull-to-refresh: immediate re-scan without restarting the auto-scan loop. */
+    fun rescan() {
+        if (!scanner.isWifiEnabled) {
+            _state.update { it.copy(wifiOff = true) }
+            return
+        }
+        _state.update { it.copy(scanning = true, wifiOff = false) }
+        scanner.triggerScan()
+    }
+
+    /* ------------------------------ sync / patch ------------------------------ */
 
     fun syncData() {
         viewModelScope.launch {
@@ -88,7 +148,7 @@ class WifiViewModel(app: Application) : AndroidViewModel(app) {
             }
             pending = null
             _state.update { it.copy(showPatchDialog = false) }
-            startScanning()
+            rescan()
         }
     }
 

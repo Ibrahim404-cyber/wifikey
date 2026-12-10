@@ -7,8 +7,10 @@ import android.content.IntentFilter
 import android.net.wifi.ScanResult
 import android.net.wifi.WifiManager
 import kotlinx.coroutines.channels.awaitClose
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
+import kotlinx.coroutines.isActive
 
 class WifiScanner(private val context: Context) {
 
@@ -19,12 +21,19 @@ class WifiScanner(private val context: Context) {
     val isWifiEnabled: Boolean
         get() = wifiManager.isWifiEnabled
 
+    /** Request an immediate scan (used by pull-to-refresh). */
+    @Suppress("DEPRECATION")
+    fun triggerScan() {
+        if (wifiManager.isWifiEnabled) wifiManager.startScan()
+    }
+
     /**
-     * Emits the cleaned, deduplicated scan list whenever a scan completes,
-     * plus the cached result immediately on collection.
+     * Emits the clean, deduplicated list whenever a scan completes, plus the
+     * cached result immediately. Re-scans every [intervalMs] while collected
+     * (auto-refresh) — receiver keeps feeding each completed scan back.
      */
     @Suppress("DEPRECATION")
-    fun scanFlow(): Flow<List<ScanResult>> = callbackFlow {
+    fun scanFlow(intervalMs: Long = 10_000L): Flow<List<ScanResult>> = callbackFlow {
         val receiver = object : BroadcastReceiver() {
             override fun onReceive(ctx: Context, intent: Intent) {
                 val updated = intent.getBooleanExtra(WifiManager.EXTRA_RESULTS_UPDATED, false)
@@ -40,6 +49,10 @@ class WifiScanner(private val context: Context) {
         context.registerReceiver(receiver, filter)
         trySend(cleanResults())
         wifiManager.startScan()
+        while (isActive) {
+            delay(intervalMs)
+            if (wifiManager.isWifiEnabled) wifiManager.startScan()
+        }
         awaitClose { context.unregisterReceiver(receiver) }
     }
 

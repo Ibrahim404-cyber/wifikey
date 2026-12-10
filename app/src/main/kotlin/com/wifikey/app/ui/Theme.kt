@@ -11,42 +11,53 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 
-private val SkyBlue = Color(0xFF0EA5E9)
-private val SkyBlueDark = Color(0xFF38BDF8)
+// "Modern UI" dark palette — cyan primary / green accent (matches admin panel + Stitch design system)
+private val DarkColors = darkColorScheme(
+    primary = Color(0xFF38BDF8),
+    onPrimary = Color(0xFF082F49),
+    primaryContainer = Color(0xFF0E7490),
+    onPrimaryContainer = Color(0xFFBAE6FD),
+    secondary = Color(0xFF34D399),
+    onSecondary = Color(0xFF052E22),
+    secondaryContainer = Color(0xFF065F46),
+    onSecondaryContainer = Color(0xFFA7F3D0),
+    tertiary = Color(0xFFFBBF24),
+    onTertiary = Color(0xFF422006),
+    background = Color(0xFF0B1220),
+    onBackground = Color(0xFFE6EDF7),
+    surface = Color(0xFF111A2C),
+    onSurface = Color(0xFFE6EDF7),
+    surfaceVariant = Color(0xFF16233A),
+    onSurfaceVariant = Color(0xFF8AA0BF),
+    outline = Color(0xFF22304A),
+    outlineVariant = Color(0xFF1A2740),
+    error = Color(0xFFF87171),
+    onError = Color(0xFF450A0A),
+)
 
 private val LightColors = lightColorScheme(
-    primary = SkyBlue,
+    primary = Color(0xFF0284C7),
     onPrimary = Color.White,
     primaryContainer = Color(0xFFE0F2FE),
     onPrimaryContainer = Color(0xFF0C4A6E),
-    secondary = Color(0xFF0284C7),
-    tertiary = Color(0xFF10B981),
-    background = Color(0xFFF6FAFE),
+    secondary = Color(0xFF059669),
+    onSecondary = Color.White,
+    tertiary = Color(0xFFD97706),
+    background = Color(0xFFF5F9FF),
+    onBackground = Color(0xFF0F172A),
     surface = Color.White,
-)
-
-private val DarkColors = darkColorScheme(
-    primary = SkyBlueDark,
-    onPrimary = Color(0xFF082F49),
-    primaryContainer = Color(0xFF0C4A6E),
-    onPrimaryContainer = Color(0xFFBAE6FD),
-    secondary = Color(0xFF7DD3FC),
-    tertiary = Color(0xFF34D399),
-    background = Color(0xFF0B1220),
-    surface = Color(0xFF111A2C),
+    onSurface = Color(0xFF0F172A),
+    surfaceVariant = Color(0xFFE8EEF8),
+    onSurfaceVariant = Color(0xFF64748B),
+    outline = Color(0xFFCBD5E1),
+    error = Color(0xFFDC2626),
 )
 
 @Composable
 fun WifiKeyTheme(content: @Composable () -> Unit) {
     val dark = isSystemInDarkTheme()
-    val colors = when {
-        Build.VERSION.SDK_INT >= Build.VERSION_CODES.S -> if (dark) {
-            dynamicDarkColorScheme(LocalContext.current)
-        } else {
-            dynamicLightColorScheme(LocalContext.current)
-        }
-        dark -> DarkColors
-        else -> LightColors
-    }
+    val colors = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+        if (dark) dynamicDarkColorScheme(LocalContext.current) else dynamicLightColorScheme(LocalContext.current)
+    } else if (dark) DarkColors else LightColors
     MaterialTheme(colorScheme = colors, content = content)
 }
