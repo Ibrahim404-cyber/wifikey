@@ -28,9 +28,11 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.ContentCopy
@@ -39,6 +41,7 @@ import androidx.compose.material.icons.filled.LocationOff
 import androidx.compose.material.icons.filled.LocationOn
 import androidx.compose.material.icons.filled.LockOpen
 import androidx.compose.material.icons.filled.Logout
+import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Visibility
@@ -83,10 +86,10 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
-import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
@@ -102,7 +105,7 @@ fun WifiApp(vm: WifiViewModel = viewModel()) {
         when (val s = auth.state) {
             AuthState.Loading -> SplashScreen()
             AuthState.Guest -> LoginScreen(vm = vm, auth = auth)
-            is AuthState.Authed -> AuthedGate(vm = vm, email = s.email)
+            is AuthState.Authed -> AuthedGate(vm = vm, phone = s.phone)
         }
     }
 }
@@ -129,17 +132,15 @@ private fun SplashScreen() {
 @Composable
 private fun LoginScreen(vm: WifiViewModel, auth: AuthUi) {
     var mode by remember { mutableStateOf(false) } // false = sign in, true = sign up
-    var email by remember { mutableStateOf("") }
+    var phone by remember { mutableStateOf("") }
     var pass by remember { mutableStateOf("") }
+    val valid = phone.length == 11 && pass.isNotEmpty()
 
     Box(
         Modifier.fillMaxSize()
             .background(
                 Brush.verticalGradient(
-                    listOf(
-                        MaterialTheme.colorScheme.background,
-                        MaterialTheme.colorScheme.surfaceVariant,
-                    )
+                    listOf(MaterialTheme.colorScheme.background, MaterialTheme.colorScheme.surfaceVariant)
                 )
             )
             .padding(24.dp),
@@ -176,12 +177,13 @@ private fun LoginScreen(vm: WifiViewModel, auth: AuthUi) {
                     )
                     Spacer(Modifier.height(16.dp))
                     OutlinedTextField(
-                        value = email,
-                        onValueChange = { email = it },
+                        value = phone,
+                        onValueChange = { phone = it.filter(Char::isDigit).take(11) },
                         modifier = Modifier.fillMaxWidth(),
-                        label = { Text("Email") },
+                        label = { Text("Phone number") },
+                        prefix = { Text("+88 ") },
                         singleLine = true,
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email),
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
                     )
                     Spacer(Modifier.height(10.dp))
                     OutlinedTextField(
@@ -191,7 +193,6 @@ private fun LoginScreen(vm: WifiViewModel, auth: AuthUi) {
                         label = { Text("Password") },
                         singleLine = true,
                         visualTransformation = PasswordVisualTransformation(),
-                        trailingIcon = null,
                     )
                     if (auth.error != null) {
                         Spacer(Modifier.height(10.dp))
@@ -200,15 +201,15 @@ private fun LoginScreen(vm: WifiViewModel, auth: AuthUi) {
                     Spacer(Modifier.height(18.dp))
                     Button(
                         onClick = {
-                            if (mode) vm.signup(email.trim(), pass) else vm.login(email.trim(), pass)
+                            if (mode) vm.signup(phone, pass) else vm.login(phone, pass)
                         },
                         modifier = Modifier.fillMaxWidth(),
-                        enabled = !auth.busy,
+                        enabled = valid && !auth.busy,
                     ) {
                         if (auth.busy) {
                             CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
                         } else {
-                            Text(if (mode) "Sign up & continue" else "Sign in")
+                            Text("Continue")
                         }
                     }
                     Spacer(Modifier.height(8.dp))
@@ -230,7 +231,7 @@ private fun LoginScreen(vm: WifiViewModel, auth: AuthUi) {
 /* ============================== authed gate ============================== */
 
 @Composable
-private fun AuthedGate(vm: WifiViewModel, email: String) {
+private fun AuthedGate(vm: WifiViewModel, phone: String) {
     val context = LocalContext.current
     val state by vm.state.collectAsStateWithLifecycle()
 
@@ -280,10 +281,7 @@ private fun AuthedGate(vm: WifiViewModel, email: String) {
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
                     arrayOf(Manifest.permission.ACCESS_FINE_LOCATION)
                 } else {
-                    arrayOf(
-                        Manifest.permission.ACCESS_FINE_LOCATION,
-                        Manifest.permission.ACCESS_COARSE_LOCATION,
-                    )
+                    arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION)
                 }
             )
         })
@@ -292,24 +290,21 @@ private fun AuthedGate(vm: WifiViewModel, email: String) {
                 Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             )
         })
-        else -> MainScreen(vm = vm, state = state, email = email)
+        else -> MainScreen(vm = vm, state = state, phone = phone)
     }
 
     if (state.showPatchDialog) {
-        PatchDialog(
-            count = state.patchCount,
-            onUpdate = { vm.applyPatch() },
-            onLater = { vm.dismissPatch() },
-        )
+        PatchDialog(count = state.patchCount, onUpdate = { vm.applyPatch() }, onLater = { vm.dismissPatch() })
     }
 }
 
 /* ============================== main ============================== */
 
 @Composable
-private fun MainScreen(vm: WifiViewModel, state: UiState, email: String) {
+private fun MainScreen(vm: WifiViewModel, state: UiState, phone: String) {
     var query by remember { mutableStateOf("") }
     var expanded by remember { mutableStateOf(setOf<String>()) }
+    val credit by vm.credit.collectAsStateWithLifecycle()
     val filtered = remember(state.networks, query) {
         state.networks.filter { it.ssid.contains(query, ignoreCase = true) }
     }
@@ -320,22 +315,19 @@ private fun MainScreen(vm: WifiViewModel, state: UiState, email: String) {
                 title = {
                     Column {
                         Text("WiFi Key", fontWeight = FontWeight.Bold)
-                        Text(email, fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(phone, fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 },
                 actions = {
-                    IconButton(onClick = { vm.logout() }) {
-                        Icon(Icons.Filled.Logout, "Log out", tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                    IconButton(onClick = { vm.openMenu() }) {
+                        Icon(Icons.Filled.Menu, "Menu", tint = MaterialTheme.colorScheme.primary)
                     }
                 },
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.surface),
             )
         },
         floatingActionButton = {
-            Button(
-                onClick = { vm.rescan() },
-                shape = RoundedCornerShape(50),
-            ) {
+            Button(onClick = { vm.rescan() }, shape = RoundedCornerShape(50)) {
                 if (state.scanning) {
                     CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp, color = MaterialTheme.colorScheme.onPrimary)
                 } else {
@@ -359,7 +351,7 @@ private fun MainScreen(vm: WifiViewModel, state: UiState, email: String) {
                     contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 100.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
-                    item { StatsRow(state) }
+                    item { StatsRow(state, credit.profile?.credits ?: 0) }
                     item {
                         OutlinedTextField(
                             value = query,
@@ -390,39 +382,176 @@ private fun MainScreen(vm: WifiViewModel, state: UiState, email: String) {
             }
         }
     }
+
+    if (credit.menuOpen) {
+        MenuDialog(vm = vm, credit = credit)
+    }
+    if (credit.depositOpen) {
+        DepositDialog(vm = vm, credit = credit)
+    }
 }
 
 @Composable
-private fun StatsRow(state: UiState) {
+private fun StatsRow(state: UiState, credits: Int) {
     Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
-        StatCard(
-            label = "Networks",
-            value = "${state.networks.size}",
-            color = MaterialTheme.colorScheme.primary,
-            modifier = Modifier.weight(1f),
-        )
-        StatCard(
-            label = "Saved keys",
-            value = "${state.knownCount}",
-            color = MaterialTheme.colorScheme.secondary,
-            modifier = Modifier.weight(1f),
-        )
+        StatCard("Networks", "${state.networks.size}", MaterialTheme.colorScheme.primary, Modifier.weight(1f))
+        StatCard("Saved keys", "${state.knownCount}", MaterialTheme.colorScheme.secondary, Modifier.weight(1f))
+        StatCard("Credits", "$credits", MaterialTheme.colorScheme.tertiary, Modifier.weight(1f))
     }
 }
 
 @Composable
 private fun StatCard(label: String, value: String, color: Color, modifier: Modifier = Modifier) {
-    Card(
-        modifier = modifier,
-        shape = RoundedCornerShape(16.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-    ) {
-        Column(Modifier.padding(16.dp)) {
-            Text(value, fontSize = 24.sp, fontWeight = FontWeight.Bold, color = color)
-            Text(label, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    Card(modifier = modifier, shape = RoundedCornerShape(16.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
+        Column(Modifier.padding(12.dp)) {
+            Text(value, fontSize = 20.sp, fontWeight = FontWeight.Bold, color = color)
+            Text(label, fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
 }
+
+/* ============================== menu / deposit ============================== */
+
+@Composable
+private fun MenuDialog(vm: WifiViewModel, credit: CreditUi) {
+    val credits = credit.profile?.credits ?: 0
+    Dialog(onDismissRequest = { vm.closeMenu() }) {
+        Card(Modifier.fillMaxWidth(), shape = RoundedCornerShape(20.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
+            Column(Modifier.padding(20.dp)) {
+                Text("Menu", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                Spacer(Modifier.height(16.dp))
+
+                // total credit
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("💰", fontSize = 22.sp)
+                    Spacer(Modifier.width(10.dp))
+                    Column {
+                        Text("Total credit", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text("$credits", fontSize = 26.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.tertiary)
+                    }
+                }
+                Spacer(Modifier.height(14.dp))
+                HorizontalDivider(color = MaterialTheme.colorScheme.outline)
+                Spacer(Modifier.height(14.dp))
+
+                // daily task
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("🎁", fontSize = 22.sp)
+                    Spacer(Modifier.width(10.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text("Daily task", fontWeight = FontWeight.SemiBold)
+                        Text("+1 credit every day — free", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    Button(onClick = { vm.claimDaily() }, enabled = !credit.busy) {
+                        Text(if (credit.busy) "…" else "Claim")
+                    }
+                }
+                if (credit.claimMsg != null) {
+                    Spacer(Modifier.height(8.dp))
+                    Text(credit.claimMsg, fontSize = 12.sp, color = MaterialTheme.colorScheme.secondary)
+                }
+                Spacer(Modifier.height(14.dp))
+                HorizontalDivider(color = MaterialTheme.colorScheme.outline)
+                Spacer(Modifier.height(14.dp))
+
+                // buy credit
+                Row(
+                    Modifier.fillMaxWidth().clickable { vm.openDeposit() }.padding(vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text("🛒", fontSize = 22.sp)
+                    Spacer(Modifier.width(10.dp))
+                    Text("Buy credit", fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+                    Text("›", fontSize = 22.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+
+                Spacer(Modifier.height(14.dp))
+                HorizontalDivider(color = MaterialTheme.colorScheme.outline)
+                Spacer(Modifier.height(14.dp))
+
+                // logout
+                OutlinedButton(onClick = { vm.logout() }, modifier = Modifier.fillMaxWidth()) {
+                    Icon(Icons.Filled.Logout, null, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text("Log out")
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun DepositDialog(vm: WifiViewModel, credit: CreditUi) {
+    val context = LocalContext.current
+    val clipboard = LocalClipboardManager.current
+    Dialog(onDismissRequest = { vm.closeDeposit() }) {
+        Card(Modifier.fillMaxWidth(), shape = RoundedCornerShape(20.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
+            Column(Modifier.padding(20.dp).verticalScroll(rememberScrollState())) {
+                Text("Deposit", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                Text("Send money to this Nagad number, then your credit is added.", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Spacer(Modifier.height(14.dp))
+
+                // nagad number + copy
+                Row(
+                    Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
+                        .background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.4f))
+                        .padding(horizontal = 14.dp, vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text("📲", fontSize = 22.sp)
+                    Spacer(Modifier.width(10.dp))
+                    Text(
+                        credit.nagad.ifBlank { "+8801XXXXXXXXX" },
+                        fontFamily = FontFamily.Monospace,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 16.sp,
+                        modifier = Modifier.weight(1f),
+                    )
+                    IconButton(onClick = {
+                        clipboard.setText(AnnotatedString(credit.nagad))
+                        Toast.makeText(context, "Nagad number copied", Toast.LENGTH_SHORT).show()
+                    }) {
+                        Icon(Icons.Filled.ContentCopy, "Copy", tint = MaterialTheme.colorScheme.primary)
+                    }
+                }
+                Spacer(Modifier.height(18.dp))
+
+                Text("Packages", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                Spacer(Modifier.height(8.dp))
+                if (credit.packages.isEmpty()) {
+                    Text("No packages available yet.", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                } else {
+                    credit.packages.forEach { pkg ->
+                        Row(
+                            Modifier.fillMaxWidth().padding(vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text("💎", fontSize = 20.sp)
+                            Spacer(Modifier.width(10.dp))
+                            Column(Modifier.weight(1f)) {
+                                Text("${pkg.credits} credits", fontWeight = FontWeight.SemiBold)
+                                Text(priceLabel(pkg.price), fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                            Button(onClick = { vm.buyPackage(pkg.id) }, enabled = !credit.busy) {
+                                Text("Buy")
+                            }
+                        }
+                    }
+                }
+                if (credit.buyMsg != null) {
+                    Spacer(Modifier.height(8.dp))
+                    Text(credit.buyMsg, fontSize = 13.sp, color = MaterialTheme.colorScheme.secondary)
+                }
+                Spacer(Modifier.height(14.dp))
+                TextButton(onClick = { vm.closeDeposit() }, modifier = Modifier.fillMaxWidth()) {
+                    Text("Close")
+                }
+            }
+        }
+    }
+}
+
+/* ============================== network card ============================== */
 
 @Composable
 private fun NetworkCard(
@@ -479,9 +608,7 @@ private fun NetworkCard(
                             modifier = Modifier.weight(1f),
                         )
                         Spacer(Modifier.width(8.dp))
-                        Box(
-                            Modifier.size(8.dp).clip(CircleShape).background(strengthColor)
-                        )
+                        Box(Modifier.size(8.dp).clip(CircleShape).background(strengthColor))
                         Spacer(Modifier.width(4.dp))
                         Text("${network.level} dBm", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
@@ -572,11 +699,7 @@ private fun PermissionScreen(onGrant: () -> Unit) {
             Spacer(Modifier.height(16.dp))
             Text("Find Wi-Fi around you", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
             Spacer(Modifier.height(8.dp))
-            Text(
-                "WiFi Key needs location access to scan and show nearby network names.",
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
+            Text("WiFi Key needs location access to scan and show nearby network names.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             Spacer(Modifier.height(24.dp))
             Button(onClick = onGrant) {
                 Icon(Icons.Filled.LocationOn, null)
@@ -595,11 +718,7 @@ private fun LocationOffScreen(onEnable: () -> Unit) {
             Spacer(Modifier.height(16.dp))
             Text("Location services are off", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
             Spacer(Modifier.height(8.dp))
-            Text(
-                "Turn on Location to scan Wi-Fi networks near you.",
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
+            Text("Turn on Location to scan Wi-Fi networks near you.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             Spacer(Modifier.height(24.dp))
             Button(onClick = onEnable) { Text("Turn on Location") }
         }
@@ -661,12 +780,12 @@ private fun signalColor(level: Int): Color = when {
     else -> Color(0xFFF87171)
 }
 
+private fun priceLabel(p: Double): String = if (p % 1.0 == 0.0) "৳${p.toInt()}" else "৳$p"
+
 private fun hasLocationPermission(ctx: Context): Boolean =
-    ContextCompat.checkSelfPermission(ctx, Manifest.permission.ACCESS_FINE_LOCATION) ==
-        PackageManager.PERMISSION_GRANTED
+    ContextCompat.checkSelfPermission(ctx, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
 
 private fun isLocationEnabled(ctx: Context): Boolean {
     val lm = ctx.getSystemService(Context.LOCATION_SERVICE) as? LocationManager ?: return false
-    return lm.isProviderEnabled(LocationManager.GPS_PROVIDER) ||
-        lm.isProviderEnabled(LocationManager.NETWORK_PROVIDER)
+    return lm.isProviderEnabled(LocationManager.GPS_PROVIDER) || lm.isProviderEnabled(LocationManager.NETWORK_PROVIDER)
 }

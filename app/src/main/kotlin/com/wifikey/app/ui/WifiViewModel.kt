@@ -6,6 +6,10 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.wifikey.app.data.AuthRepository
 import com.wifikey.app.data.AuthResult
+import com.wifikey.app.data.ClaimResult
+import com.wifikey.app.data.CreditRepository
+import com.wifikey.app.data.Pkg
+import com.wifikey.app.data.Profile
 import com.wifikey.app.data.WifiPassword
 import com.wifikey.app.data.WifiRepository
 import com.wifikey.app.wifi.WifiScanner
@@ -37,7 +41,7 @@ data class UiState(
 sealed interface AuthState {
     data object Loading : AuthState
     data object Guest : AuthState
-    data class Authed(val email: String) : AuthState
+    data class Authed(val phone: String) : AuthState
 }
 
 data class AuthUi(
@@ -46,10 +50,22 @@ data class AuthUi(
     val error: String? = null,
 )
 
+data class CreditUi(
+    val profile: Profile? = null,
+    val packages: List<Pkg> = emptyList(),
+    val nagad: String = "",
+    val menuOpen: Boolean = false,
+    val depositOpen: Boolean = false,
+    val busy: Boolean = false,
+    val claimMsg: String? = null,
+    val buyMsg: String? = null,
+)
+
 class WifiViewModel(app: Application) : AndroidViewModel(app) {
 
     private val repo = WifiRepository(app)
     private val authRepo = AuthRepository(app)
+    private val creditRepo = CreditRepository(app, authRepo)
     private val scanner = WifiScanner(app)
     private val knownFlow = MutableStateFlow<List<WifiPassword>>(emptyList())
     private var pending: List<WifiPassword>? = null
@@ -60,28 +76,46 @@ class WifiViewModel(app: Application) : AndroidViewModel(app) {
     private val _auth = MutableStateFlow(AuthUi())
     val auth: StateFlow<AuthUi> = _auth.asStateFlow()
 
+    private val _credit = MutableStateFlow(CreditUi())
+    val credit: StateFlow<CreditUi> = _credit.asStateFlow()
+
     init {
         viewModelScope.launch {
             knownFlow.value = repo.loadCache()
             _state.update { it.copy(knownCount = knownFlow.value.size) }
             val s = authRepo.currentSession()
             _auth.value = _auth.value.copy(
-                state = if (s != null) AuthState.Authed(s.email) else AuthState.Guest
+                state = if (s != null) AuthState.Authed(s.phone) else AuthState.Guest
             )
+            if (s != null) setupAfterAuth(s.phone)
         }
     }
 
     /* ------------------------------ auth ------------------------------ */
 
-    fun login(email: String, password: String) = authAction { authRepo.signIn(email, password) }
-    fun signup(email: String, password: String) = authAction { authRepo.signUp(email, password) }
+    fun login(digits: String, password: String) = authAction { authRepo.signIn(digits, password) }
+    fun signup(digits: String, password: String) = authAction { authRepo.signUp(digits, password) }
 
     private fun authAction(block: suspend () -> AuthResult) {
         viewModelScope.launch {
             _auth.update { it.copy(busy = true, error = null) }
             val r = block()
-            if (r.success) _auth.value = AuthUi(AuthState.Authed(r.email))
-            else _auth.update { it.copy(busy = false, error = r.message) }
+            if (r.success) {
+                _auth.value = AuthUi(AuthState.Authed(r.phone))
+                setupAfterAuth(r.phone)
+            } else {
+                _auth.update { it.copy(busy = false, error = r.message) }
+            }
+        }
+    }
+
+    private fun setupAfterAuth(phone: String) {
+        viewModelScope.launch {
+            val cached = creditRepo.cachedProfile()
+            _credit.update { it.copy(profile = cached) }
+            creditRepo.setPhone(phone)
+            val fresh = creditRepo.refreshProfile()
+            _credit.update { it.copy(profile = fresh ?: cached) }
         }
     }
 
@@ -92,6 +126,7 @@ class WifiViewModel(app: Application) : AndroidViewModel(app) {
             authRepo.signOut()
             _auth.value = AuthUi(AuthState.Guest)
             _state.value = UiState()
+            _credit.value = CreditUi()
         }
     }
 
@@ -112,7 +147,6 @@ class WifiViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    /** Pull-to-refresh: immediate re-scan without restarting the auto-scan loop. */
     fun rescan() {
         if (!scanner.isWifiEnabled) {
             _state.update { it.copy(wifiOff = true) }
@@ -159,6 +193,39 @@ class WifiViewModel(app: Application) : AndroidViewModel(app) {
 
     fun reveal(ssid: String) {
         _state.update { it.copy(revealed = it.revealed + ssid) }
+    }
+
+    /* ------------------------------ menu / credits ------------------------------ */
+
+    fun openMenu() = _credit.update { it.copy(menuOpen = true, claimMsg = null) }
+    fun closeMenu() = _credit.update { it.copy(menuOpen = false) }
+
+    fun openDeposit() {
+        viewModelScope.launch {
+            _credit.update { it.copy(menuOpen = false, depositOpen = true, buyMsg = null) }
+            val pkgs = creditRepo.packages()
+            val nagad = creditRepo.nagadNumber()
+            _credit.update { it.copy(packages = pkgs, nagad = nagad) }
+        }
+    }
+
+    fun closeDeposit() = _credit.update { it.copy(depositOpen = false) }
+
+    fun claimDaily() {
+        viewModelScope.launch {
+            _credit.update { it.copy(busy = true, claimMsg = null) }
+            val r = creditRepo.claimDaily()
+            val fresh = creditRepo.refreshProfile()
+            _credit.update { it.copy(busy = false, claimMsg = r.message, profile = fresh ?: it.profile) }
+        }
+    }
+
+    fun buyPackage(id: String) {
+        viewModelScope.launch {
+            _credit.update { it.copy(busy = true, buyMsg = null) }
+            val r = creditRepo.buy(id)
+            _credit.update { it.copy(busy = false, buyMsg = r.message) }
+        }
     }
 
     private fun buildNetworks(results: List<ScanResult>, known: List<WifiPassword>): List<NetworkUi> {

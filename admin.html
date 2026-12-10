@@ -147,6 +147,44 @@
           <button id="btnAddAdmin">Add admin</button>
         </div>
       </div>
+
+      <!-- packages -->
+      <div class="card">
+        <h1 style="font-size:17px;margin-bottom:12px">💎 Credit packages</h1>
+        <div class="row mb">
+          <div class="field" style="max-width:130px"><label>Credits</label><input id="inPkgCredits" type="number" min="1" placeholder="10" /></div>
+          <div class="field" style="max-width:130px"><label>Price (৳)</label><input id="inPkgPrice" type="number" min="1" placeholder="10" /></div>
+          <button id="btnAddPackage" style="align-self:flex-end">Add package</button>
+        </div>
+        <ul id="packageList" style="list-style:none"></ul>
+      </div>
+
+      <!-- nagad -->
+      <div class="card">
+        <h1 style="font-size:17px;margin-bottom:12px">💰 Nagad number (deposit page)</h1>
+        <div class="row">
+          <div class="field"><input id="inNagad" class="mono" placeholder="+8801XXXXXXXXX" /></div>
+          <button id="btnSaveNagad">Save number</button>
+        </div>
+      </div>
+
+      <!-- orders -->
+      <div class="card">
+        <h1 style="font-size:17px;margin-bottom:12px">🛒 Pending deposits</h1>
+        <div style="overflow-x:auto"><table>
+          <thead><tr><th>Phone</th><th>Credits</th><th>Price</th><th>Status</th><th>When</th><th></th></tr></thead>
+          <tbody id="orderRows"></tbody>
+        </table></div>
+      </div>
+
+      <!-- users -->
+      <div class="card">
+        <h1 style="font-size:17px;margin-bottom:12px">👥 Users & credits</h1>
+        <div style="overflow-x:auto"><table>
+          <thead><tr><th>Phone</th><th>Credits</th><th>Joined</th></tr></thead>
+          <tbody id="userRows"></tbody>
+        </table></div>
+      </div>
     </div>
   </div>
 
@@ -324,7 +362,74 @@ async function loadData(){
         <span class="mono">${esc(aa.email)}</span>
         <button class="small danger" onclick="delAdmin('${esc(aa.email)}')">remove</button></li>`).join("");
   }
+
+  await loadPackages();
+  await loadNagad();
+  await loadOrders();
+  await loadUsers();
 }
+
+async function loadPackages(){
+  const r = await rest("/packages?select=*&order=price.asc");
+  if(!r.ok){ log("load packages failed: " + (r.data?.message||r.status), false); return; }
+  const rows = r.data || [];
+  log("packages: " + rows.length);
+  $("packageList").innerHTML = rows.map(p =>
+    `<li class="row" style="justify-content:space-between;padding:6px 0;border-bottom:1px solid var(--line)">
+      <span>💎 <b>${p.credits}</b> credits — ৳${p.price}</span>
+      <button class="small danger" onclick="delPackage('${p.id}')">remove</button></li>`).join("");
+}
+async function loadNagad(){
+  const r = await rest("/settings?select=value&key=eq.nagad_number");
+  if(r.ok && r.data && r.data[0]){ $("inNagad").value = r.data[0].value; log("nagad number loaded"); }
+  else log("load nagad failed: " + (r.data?.message||r.status), false);
+}
+async function loadOrders(){
+  const r = await rest("/orders?select=*&order=created_at.desc");
+  if(!r.ok){ log("load orders failed: " + (r.data?.message||r.status), false); return; }
+  $("orderRows").innerHTML = (r.data||[]).map(o =>
+    `<tr><td class="mono">${esc(o.phone||"—")}</td><td>${o.credits}</td><td>৳${o.price}</td>
+     <td>${o.status}</td><td class="muted">${(o.created_at||"").slice(0,16).replace("T"," ")}</td>
+     <td>${o.status==="pending" ? `<button class="small" onclick="approveOrder('${o.id}')">approve</button> <button class="small danger" onclick="rejectOrder('${o.id}')">✕</button>` : ""}</td></tr>`).join("");
+}
+async function loadUsers(){
+  const r = await rest("/profiles?select=phone,credits,created_at&order=created_at.desc");
+  if(!r.ok){ log("load users failed: " + (r.data?.message||r.status), false); return; }
+  $("userRows").innerHTML = (r.data||[]).map(u =>
+    `<tr><td class="mono">${esc(u.phone||"—")}</td><td><b>${u.credits}</b></td><td class="muted">${(u.created_at||"").slice(0,10)}</td></tr>`).join("");
+}
+
+$("btnAddPackage").onclick = async () => {
+  const c = parseInt($("inPkgCredits").value), p = parseFloat($("inPkgPrice").value);
+  if(!c || isNaN(p)){ log("add package skipped: empty", false); toast("Credits & price required", false); return; }
+  log(`insert packages → ${c} credits / ৳${p}`);
+  const r = await rest("/packages", "POST", { credits: c, price: p, active: true });
+  if(!r.ok){ log("add package failed: " + (r.data?.message||r.status), false); toast("add package failed", false); }
+  else { log("package added ✓"); $("inPkgCredits").value=""; $("inPkgPrice").value=""; await loadPackages(); }
+};
+window.delPackage = async id => {
+  const r = await rest(`/packages?id=eq.${id}`, "DELETE");
+  if(!r.ok) toast("remove failed", false); else { log("package removed"); await loadPackages(); }
+};
+
+$("btnSaveNagad").onclick = async () => {
+  const v = $("inNagad").value.trim();
+  if(!v){ toast("Enter a number", false); return; }
+  log("save nagad number → " + v);
+  const r = await rest("/settings?key=eq.nagad_number", "PATCH", { value: v });
+  if(!r.ok){ log("save nagad failed: " + (r.data?.message||r.status), false); toast("save failed", false); }
+  else { log("nagad number saved ✓"); toast("Nagad number saved ✓"); }
+};
+
+window.approveOrder = async id => {
+  const r = await rest("/rpc/approve_order", "POST", { p_order: id });
+  if(!r.ok){ toast("approve failed: " + (r.data?.message||r.status), false); }
+  else { log("order approved → credits granted"); toast("Approved — credits granted ✓"); await loadOrders(); await loadUsers(); }
+};
+window.rejectOrder = async id => {
+  const r = await rest("/rpc/reject_order", "POST", { p_order: id });
+  if(!r.ok) toast("reject failed", false); else { log("order rejected"); await loadOrders(); }
+};
 
 async function addRow(ssid,bssid,password,security,note,active){
   log(`insert wifi_passwords → ssid="${ssid}", sec="${security}", active=${active}`);

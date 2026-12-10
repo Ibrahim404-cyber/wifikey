@@ -19,29 +19,35 @@ import org.json.JSONObject
 
 private val Context.authStore: DataStore<Preferences> by preferencesDataStore(name = "auth")
 
-data class UserSession(val email: String, val accessToken: String)
+data class UserSession(val phone: String, val accessToken: String)
 
-data class AuthResult(val success: Boolean, val email: String = "", val message: String = "")
+data class AuthResult(val success: Boolean, val phone: String = "", val message: String = "")
 
 class AuthRepository(private val context: Context) {
 
     private val client = OkHttpClient.Builder().build()
     private val json = "application/json".toMediaType()
-    private val emailKey = stringPreferencesKey("email")
+    private val phoneKey = stringPreferencesKey("phone")
     private val tokenKey = stringPreferencesKey("access_token")
     private val refreshKey = stringPreferencesKey("refresh_token")
+
+    /** "+88" + the 11 digits the user typed, e.g. "01712345678" -> "+8801712345678". */
+    fun phoneDisplay(digits: String) = "+88$digits"
+
+    /** Supabase account email is derived from the phone (keeps email/password auth). */
+    private fun phoneEmail(digits: String) = "88$digits@wfkey.app"
 
     suspend fun currentSession(): UserSession? {
         val p = context.authStore.data.first()
         val t = p[tokenKey] ?: return null
-        return UserSession(p[emailKey] ?: "", t)
+        return UserSession(p[phoneKey] ?: "", t)
     }
 
-    suspend fun signUp(email: String, password: String): AuthResult =
-        post("/auth/v1/signup", email, password)
+    suspend fun signUp(digits: String, password: String): AuthResult =
+        post("/auth/v1/signup", digits, password)
 
-    suspend fun signIn(email: String, password: String): AuthResult =
-        post("/auth/v1/token?grant_type=password", email, password)
+    suspend fun signIn(digits: String, password: String): AuthResult =
+        post("/auth/v1/token?grant_type=password", digits, password)
 
     suspend fun signOut() {
         val s = currentSession()
@@ -59,8 +65,9 @@ class AuthRepository(private val context: Context) {
         context.authStore.edit { it.clear() }
     }
 
-    private suspend fun post(path: String, email: String, password: String): AuthResult =
+    private suspend fun post(path: String, digits: String, password: String): AuthResult =
         withContext(Dispatchers.IO) {
+            val email = phoneEmail(digits)
             val body = JSONObject().put("email", email).put("password", password).toString()
             val req = Request.Builder().url(SupabaseConfig.URL + path)
                 .header("apikey", SupabaseConfig.ANON_KEY)
@@ -73,14 +80,15 @@ class AuthRepository(private val context: Context) {
                         val j = JSONObject(text)
                         val at = j.optString("access_token")
                         val rt = j.optString("refresh_token")
+                        val phone = phoneDisplay(digits)
                         if (at.isNotEmpty()) {
                             context.authStore.edit { p ->
-                                p[emailKey] = email
+                                p[phoneKey] = phone
                                 p[tokenKey] = at
                                 p[refreshKey] = rt
                             }
                         }
-                        AuthResult(true, email)
+                        AuthResult(true, phone)
                     } else {
                         AuthResult(false, message = errMsg(text, resp.code))
                     }
