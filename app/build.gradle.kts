@@ -1,3 +1,5 @@
+import java.util.Base64
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
@@ -49,7 +51,7 @@ val jksKeyPass = System.getenv("KEY_PASSWORD")
 if (!jksB64.isNullOrBlank() && !jksPass.isNullOrBlank() && !jksAlias.isNullOrBlank()) {
     android.signingConfigs.create("releaseJks") {
         val ks = rootProject.file(".release.jks")
-        if (!ks.exists()) ks.writeBytes(java.util.Base64.getDecoder().decode(jksB64.trim()))
+        if (!ks.exists()) ks.writeBytes(Base64.getDecoder().decode(jksB64.trim()))
         storeFile = ks
         storePassword = jksPass
         keyAlias = jksAlias
