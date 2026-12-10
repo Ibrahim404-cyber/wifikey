@@ -224,8 +224,10 @@ async function rest(path, method="GET", body){
 }
 
 async function authFetch(path, method, body){
-  const res = await fetch(URL+"/auth/v1"+path,
-    { method, headers:{"apikey":ANON,"Content-Type":"application/json"}, body: JSON.stringify(body||{}) });
+  // restHeaders() already sends apikey + Authorization: Bearer <token> when signed in
+  const opts = { method, headers: restHeaders() };
+  if(body !== undefined) opts.body = JSON.stringify(body);
+  const res = await fetch(URL+"/auth/v1"+path, opts);
   const text = await res.text();
   let data = null; try{ data = text ? JSON.parse(text) : null; }catch(e){}
   return { ok: res.ok, status: res.status, data };
@@ -239,19 +241,26 @@ function clearSession(){ token=null; refresh=null;
 
 // ---------- auth ----------
 async function refreshSession(){
-  if(!token){ hide($("appView")); show($("authView")); return; }
-  const { ok, data } = await authFetch("/user","GET");
-  if(!ok){ log("session invalid — log in again", false); clearSession(); hide($("appView")); show($("authView")); return; }
-  const user = data; $("who").textContent = user.email;
-  show($("appView")); hide($("authView"));
-  log("session restored: " + user.email);
-  const r = await rest("/rpc/is_admin", "POST", {});
-  const admin = r.data === true;
-  log("is_admin() = " + admin + (r.ok ? "" : " (err: " + (r.data?.message||r.status) + ")"));
-  $("roleBadge").textContent = admin ? "ADMIN" : "NOT ADMIN";
-  $("roleBadge").className = "chip " + (admin?"on":"off");
-  if(admin){ hide($("notAdminView")); show($("adminView")); await loadData(); }
-  else { show($("notAdminView")); hide($("adminView")); }
+  try {
+    if(!token){ hide($("appView")); show($("authView")); return; }
+    const { ok, data, status } = await authFetch("/user","GET");
+    if(!ok){
+      log("session invalid (" + status + ") — log in again", false);
+      clearSession(); hide($("appView")); show($("authView")); return;
+    }
+    const user = data; $("who").textContent = user.email;
+    show($("appView")); hide($("authView"));
+    log("session restored: " + user.email);
+    const r = await rest("/rpc/is_admin", "POST", {});
+    const admin = r.data === true;
+    log("is_admin() = " + admin + (r.ok ? "" : " (err: " + (r.data?.message||r.status) + ")"));
+    $("roleBadge").textContent = admin ? "ADMIN" : "NOT ADMIN";
+    $("roleBadge").className = "chip " + (admin?"on":"off");
+    if(admin){ hide($("notAdminView")); show($("adminView")); await loadData(); }
+    else { show($("notAdminView")); hide($("adminView")); }
+  } catch(e) {
+    log("refreshSession error: " + e.message, false);
+  }
 }
 
 $("btnLogin").onclick = async () => {
@@ -374,6 +383,9 @@ function esc(s){ return String(s??"").replace(/[&<>"]/g, c => ({"&":"&amp;","<":
 function clearForm(){ ["inSsid","inBssid","inPass","inNote"].forEach(id=>$(id).value=""); }
 
 // ---------- boot ----------
+window.addEventListener("error", e => log("JS error: " + e.message + " @" + (e.filename||"").split("/").pop() + ":" + e.lineno, false));
+window.addEventListener("unhandledrejection", e => log("unhandled rejection: " + (e.reason?.message || e.reason), false));
+
 log("panel loaded — Supabase " + URL + " (pure fetch, no CDN)");
 if(token){ refreshSession(); } else { hide($("appView")); show($("authView")); log("no session — log in or sign up"); }
 </script>
