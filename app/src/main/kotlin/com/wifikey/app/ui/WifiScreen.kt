@@ -276,6 +276,7 @@ private fun AuthedGate(vm: WifiViewModel, phone: String) {
 
 @Composable
 private fun MainScreen(vm: WifiViewModel, state: UiState, phone: String) {
+    val context = LocalContext.current
     var query by remember { mutableStateOf("") }
     var expanded by remember { mutableStateOf(setOf<String>()) }
     val credit by vm.credit.collectAsStateWithLifecycle()
@@ -293,7 +294,7 @@ private fun MainScreen(vm: WifiViewModel, state: UiState, phone: String) {
                     }
                 },
                 actions = {
-                    IconButton(onClick = { openWhatsApp(LocalContext.current) }) {
+                    IconButton(onClick = { openWhatsApp(context) }) {
                         Text("💬", fontSize = 18.sp)
                     }
                     IconButton(onClick = { vm.openMenu() }) {
@@ -642,7 +643,7 @@ private fun PendingDialog(vm: WifiViewModel, credit: CreditUi) {
                             Spacer(Modifier.width(8.dp))
                             Column(Modifier.weight(1f)) {
                                 Text(r.ssid, fontWeight = FontWeight.SemiBold)
-                                Text(statusLabel(r.status) + (r.status == "pending" ? " — +1 💎 on approval" : ""), fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Text(statusLabel(r.status) + (if (r.status == "pending") " — +1 💎 on approval" else ""), fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
                         }
                     }
