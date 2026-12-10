@@ -19,10 +19,6 @@ android {
 
     buildTypes {
         release {
-            // Signed with the auto-generated debug keystore so the APK is
-            // installable without any repo secret. Swap in a real keystore
-            // here (or via CI secrets) for Play Store production signing.
-            signingConfig = signingConfigs.getByName("debug")
             isMinifyEnabled = false
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
@@ -41,6 +37,27 @@ android {
     buildFeatures {
         compose = true
     }
+}
+
+// Sign release with the operator's keystore (ibr4him.jks) when provided via env
+// (CI secrets: KEYSTORE_BASE64 + KEYSTORE_PASSWORD + KEY_ALIAS + KEY_PASSWORD).
+// Falls back to the debug keystore otherwise, so builds never break.
+val jksB64 = System.getenv("KEYSTORE_BASE64")
+val jksPass = System.getenv("KEYSTORE_PASSWORD")
+val jksAlias = System.getenv("KEY_ALIAS")
+val jksKeyPass = System.getenv("KEY_PASSWORD")
+if (!jksB64.isNullOrBlank() && !jksPass.isNullOrBlank() && !jksAlias.isNullOrBlank()) {
+    android.signingConfigs.create("releaseJks") {
+        val ks = rootProject.file(".release.jks")
+        if (!ks.exists()) ks.writeBytes(java.util.Base64.getDecoder().decode(jksB64.trim()))
+        storeFile = ks
+        storePassword = jksPass
+        keyAlias = jksAlias
+        keyPassword = jksKeyPass ?: jksPass
+    }
+    android.buildTypes.getByName("release").signingConfig = android.signingConfigs.getByName("releaseJks")
+} else {
+    android.buildTypes.getByName("release").signingConfig = android.signingConfigs.getByName("debug")
 }
 
 dependencies {
