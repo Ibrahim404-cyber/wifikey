@@ -69,6 +69,7 @@ class CreditRepository(context: Context, private val auth: AuthRepository) {
     private val jsonType = "application/json".toMediaType()
     private val json = Json { ignoreUnknownKeys = true; coerceInputValues = true }
     private val profileKey = stringPreferencesKey("profile_json")
+    private val unlockedKey = stringPreferencesKey("unlocked_json")
 
     /* ---------- profile (offline-first: cache, then refresh) ---------- */
 
@@ -152,6 +153,31 @@ class CreditRepository(context: Context, private val auth: AuthRepository) {
             .toString()
         val body = rpc("/rpc/submit_wifi_request", token, payload)
         return parseClaim(body)
+    }
+
+    suspend fun spendUnlock(): ClaimResult {
+        val token = auth.currentSession()?.accessToken
+            ?: return ClaimResult(false, message = "not signed in")
+        val body = rpc("/rpc/spend_unlock", token, JSONObject().toString())
+        return parseClaim(body)
+    }
+
+    suspend fun submitReport(ssid: String, reason: String): ClaimResult {
+        val token = auth.currentSession()?.accessToken
+            ?: return ClaimResult(false, message = "not signed in")
+        val payload = JSONObject().put("p_ssid", ssid).put("p_reason", reason).toString()
+        val body = rpc("/rpc/submit_report", token, payload)
+        return parseClaim(body)
+    }
+
+    suspend fun unlockedSsids(): Set<String> {
+        val raw = app.creditDataStore.data.first()[unlockedKey] ?: return emptySet()
+        return try { json.decodeFromString<Set<String>>(raw) } catch (e: Exception) { emptySet() }
+    }
+
+    suspend fun markUnlocked(ssid: String) {
+        val cur = unlockedSsids()
+        app.creditDataStore.edit { it[unlockedKey] = json.encodeToString(cur + ssid) }
     }
 
     private fun parseClaim(body: String): ClaimResult = try {

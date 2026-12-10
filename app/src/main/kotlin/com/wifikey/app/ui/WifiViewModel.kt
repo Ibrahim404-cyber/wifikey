@@ -6,7 +6,6 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.wifikey.app.data.AuthRepository
 import com.wifikey.app.data.AuthResult
-import com.wifikey.app.data.ClaimResult
 import com.wifikey.app.data.CreditRepository
 import com.wifikey.app.data.Order
 import com.wifikey.app.data.Pkg
@@ -37,7 +36,9 @@ data class UiState(
     val wifiOff: Boolean = false,
     val showPatchDialog: Boolean = false,
     val patchCount: Int = 0,
-    val revealed: Set<String> = emptySet(),
+    val selected: NetworkUi? = null,
+    val unlocked: Set<String> = emptySet(),
+    val noBalance: Boolean = false,
 )
 
 sealed interface AuthState {
@@ -62,10 +63,12 @@ data class CreditUi(
     val claimMsg: String? = null,
     val buyMsg: String? = null,
     val pendingOpen: Boolean = false,
-    val addWifiOpen: Boolean = false,
     val orders: List<Order> = emptyList(),
     val wifiRequests: List<WifiRequest> = emptyList(),
     val wifiMsg: String? = null,
+    val reportOpen: Boolean = false,
+    val reportSsid: String = "",
+    val reportMsg: String? = null,
 )
 
 class WifiViewModel(app: Application) : AndroidViewModel(app) {
@@ -89,7 +92,8 @@ class WifiViewModel(app: Application) : AndroidViewModel(app) {
     init {
         viewModelScope.launch {
             knownFlow.value = repo.loadCache()
-            _state.update { it.copy(knownCount = knownFlow.value.size) }
+            val unlocked = creditRepo.unlockedSsids()
+            _state.update { it.copy(knownCount = knownFlow.value.size, unlocked = unlocked) }
             val s = authRepo.currentSession()
             _auth.value = _auth.value.copy(
                 state = if (s != null) AuthState.Authed(s.phone) else AuthState.Guest
@@ -198,10 +202,6 @@ class WifiViewModel(app: Application) : AndroidViewModel(app) {
         _state.update { it.copy(showPatchDialog = false) }
     }
 
-    fun reveal(ssid: String) {
-        _state.update { it.copy(revealed = it.revealed + ssid) }
-    }
-
     /* ------------------------------ menu / credits ------------------------------ */
 
     fun openMenu() = _credit.update { it.copy(menuOpen = true, claimMsg = null) }
@@ -253,8 +253,28 @@ class WifiViewModel(app: Application) : AndroidViewModel(app) {
 
     fun closePending() = _credit.update { it.copy(pendingOpen = false) }
 
-    fun openAddWifi() = _credit.update { it.copy(menuOpen = false, addWifiOpen = true, wifiMsg = null) }
-    fun closeAddWifi() = _credit.update { it.copy(addWifiOpen = false) }
+    /* ------------------------------ wifi detail / unlock / report ------------------------------ */
+
+    fun openNetwork(network: NetworkUi) = _state.update { it.copy(selected = network) }
+    fun closeNetwork() = _state.update { it.copy(selected = null) }
+
+    fun unlock(ssid: String) {
+        if (ssid in _state.value.unlocked) return
+        viewModelScope.launch {
+            val r = creditRepo.spendUnlock()
+            if (r.success) {
+                creditRepo.markUnlocked(ssid)
+                _state.update { it.copy(unlocked = it.unlocked + ssid) }
+                val fresh = creditRepo.refreshProfile()
+                _credit.update { it.copy(profile = fresh ?: it.profile) }
+            } else {
+                _state.update { it.copy(noBalance = true) }
+                _credit.update { it.copy(menuOpen = true) }
+            }
+        }
+    }
+
+    fun dismissNoBalance() = _state.update { it.copy(noBalance = false) }
 
     fun submitWifi(ssid: String, bssid: String, password: String, security: String) {
         viewModelScope.launch {
@@ -263,11 +283,23 @@ class WifiViewModel(app: Application) : AndroidViewModel(app) {
             if (r.success) {
                 val reqs = creditRepo.wifiRequests()
                 _credit.update {
-                    it.copy(busy = false, wifiMsg = r.message, addWifiOpen = false, pendingOpen = true, wifiRequests = reqs)
+                    it.copy(busy = false, wifiMsg = r.message, wifiRequests = reqs, pendingOpen = true)
                 }
+                _state.update { it.copy(selected = null) }
             } else {
                 _credit.update { it.copy(busy = false, wifiMsg = r.message) }
             }
+        }
+    }
+
+    fun openReport(ssid: String) = _credit.update { it.copy(reportOpen = true, reportSsid = ssid, reportMsg = null) }
+    fun closeReport() = _credit.update { it.copy(reportOpen = false) }
+
+    fun submitReport(reason: String) {
+        viewModelScope.launch {
+            _credit.update { it.copy(busy = true) }
+            val r = creditRepo.submitReport(_credit.value.reportSsid, reason)
+            _credit.update { it.copy(busy = false, reportMsg = r.message, reportOpen = false) }
         }
     }
 

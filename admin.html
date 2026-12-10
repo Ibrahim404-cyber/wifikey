@@ -186,6 +186,15 @@
         </table></div>
       </div>
 
+      <!-- reports -->
+      <div class="card">
+        <h1 style="font-size:17px;margin-bottom:12px">⚠️ Reports</h1>
+        <div style="overflow-x:auto"><table>
+          <thead><tr><th>Phone</th><th>SSID</th><th>Reason</th><th>When</th><th></th></tr></thead>
+          <tbody id="reportRows"></tbody>
+        </table></div>
+      </div>
+
       <!-- users -->
       <div class="card">
         <h1 style="font-size:17px;margin-bottom:12px">👥 Users & diamonds</h1>
@@ -377,6 +386,7 @@ async function loadData(){
   await loadOrders();
   await loadUsers();
   await loadWifiRequests();
+  await loadReports();
 }
 
 async function loadPackages(){
@@ -427,6 +437,19 @@ window.approveWifiReq = async id => {
 window.rejectWifiReq = async id => {
   const r = await rest("/rpc/reject_wifi_request", "POST", { p_req: id });
   if(!r.ok) toast("reject failed", false); else { log("wifi request rejected"); await loadWifiRequests(); }
+};
+
+async function loadReports(){
+  const r = await rest("/reports?select=*&order=created_at.desc");
+  if(!r.ok){ log("load reports failed: " + (r.data?.message||r.status), false); return; }
+  $("reportRows").innerHTML = (r.data||[]).map(p =>
+    `<tr><td class="mono">${esc(p.phone||"—")}</td><td><b>${esc(p.ssid)}</b></td><td>${esc(p.reason)}</td>
+     <td class="muted">${(p.created_at||"").slice(0,16).replace("T"," ")}</td>
+     <td>${p.status==="pending" ? `<button class="small" onclick="markReportDone('${p.id}')">done</button>` : `<span class="muted">${p.status}</span>`}</td></tr>`).join("");
+}
+window.markReportDone = async id => {
+  const r = await rest(`/reports?id=eq.${id}`, "PATCH", { status: "handled" });
+  if(r.ok){ log("report marked handled"); await loadReports(); } else toast("failed", false);
 };
 
 $("btnAddPackage").onclick = async () => {

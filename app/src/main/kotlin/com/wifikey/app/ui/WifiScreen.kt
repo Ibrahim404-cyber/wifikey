@@ -46,8 +46,6 @@ import androidx.compose.material.icons.filled.Logout
 import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
-import androidx.compose.material.icons.filled.Visibility
-import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material.icons.filled.Wifi
 import androidx.compose.material.icons.filled.WifiOff
 import androidx.compose.material3.AlertDialog
@@ -98,10 +96,9 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
-import com.wifikey.app.data.Order
 import com.wifikey.app.data.Pkg
-import com.wifikey.app.data.WifiRequest
 import com.wifikey.app.wifi.WifiConnector
+import kotlinx.coroutines.delay
 
 @Composable
 fun WifiApp(vm: WifiViewModel = viewModel()) {
@@ -136,7 +133,7 @@ private fun SplashScreen() {
 
 @Composable
 private fun LoginScreen(vm: WifiViewModel, auth: AuthUi) {
-    var mode by remember { mutableStateOf(false) } // false = sign in, true = sign up
+    var mode by remember { mutableStateOf(false) }
     var phone by remember { mutableStateOf("") }
     var pass by remember { mutableStateOf("") }
     val valid = phone.length == 11 && pass.isNotEmpty()
@@ -278,7 +275,6 @@ private fun AuthedGate(vm: WifiViewModel, phone: String) {
 private fun MainScreen(vm: WifiViewModel, state: UiState, phone: String) {
     val context = LocalContext.current
     var query by remember { mutableStateOf("") }
-    var expanded by remember { mutableStateOf(setOf<String>()) }
     val credit by vm.credit.collectAsStateWithLifecycle()
     val filtered = remember(state.networks, query) {
         state.networks.filter { it.ssid.contains(query, ignoreCase = true) }
@@ -345,15 +341,7 @@ private fun MainScreen(vm: WifiViewModel, state: UiState, phone: String) {
                         item { EmptyHint() }
                     } else {
                         items(filtered, key = { it.ssid }) { network ->
-                            NetworkCard(
-                                network = network,
-                                expanded = network.ssid in expanded,
-                                revealed = network.ssid in state.revealed,
-                                onToggleExpand = {
-                                    expanded = if (network.ssid in expanded) expanded - network.ssid else expanded + network.ssid
-                                },
-                                onReveal = { vm.reveal(network.ssid) },
-                            )
+                            NetworkCard(network = network, onClick = { vm.openNetwork(network) })
                         }
                     }
                 }
@@ -364,7 +352,11 @@ private fun MainScreen(vm: WifiViewModel, state: UiState, phone: String) {
     if (credit.menuOpen) MenuDialog(vm = vm, credit = credit)
     if (credit.depositOpen) DepositDialog(vm = vm, credit = credit)
     if (credit.pendingOpen) PendingDialog(vm = vm, credit = credit)
-    if (credit.addWifiOpen) AddWifiDialog(vm = vm, credit = credit, networks = state.networks)
+    if (credit.reportOpen) ReportDialog(vm = vm, credit = credit)
+    state.selected?.let { net ->
+        WifiDetailDialog(vm = vm, network = net, unlocked = net.ssid in state.unlocked, credit = credit)
+    }
+    if (state.noBalance) NoBalanceDialog(onDismiss = { vm.dismissNoBalance() })
 }
 
 @Composable
@@ -402,7 +394,6 @@ private fun MenuDialog(vm: WifiViewModel, credit: CreditUi) {
                 }
                 Spacer(Modifier.height(12.dp))
 
-                // total diamond
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text("💎", fontSize = 22.sp)
                     Spacer(Modifier.width(10.dp))
@@ -415,7 +406,6 @@ private fun MenuDialog(vm: WifiViewModel, credit: CreditUi) {
                 HorizontalDivider(color = MaterialTheme.colorScheme.outline)
                 Spacer(Modifier.height(14.dp))
 
-                // daily task
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text("🎁", fontSize = 22.sp)
                     Spacer(Modifier.width(10.dp))
@@ -437,7 +427,6 @@ private fun MenuDialog(vm: WifiViewModel, credit: CreditUi) {
 
                 MenuRow("🛒", "Buy diamond") { vm.openDeposit() }
                 MenuRow("🕒", "Pending requests") { vm.openPending() }
-                MenuRow("➕", "Add WiFi") { vm.openAddWifi() }
 
                 Spacer(Modifier.height(14.dp))
                 HorizontalDivider(color = MaterialTheme.colorScheme.outline)
@@ -466,7 +455,7 @@ private fun MenuRow(emoji: String, label: String, onClick: () -> Unit) {
     }
 }
 
-/* ============================== deposit (packages, no number) ============================== */
+/* ============================== deposit / confirm ============================== */
 
 @Composable
 private fun DepositDialog(vm: WifiViewModel, credit: CreditUi) {
@@ -482,10 +471,7 @@ private fun DepositDialog(vm: WifiViewModel, credit: CreditUi) {
                     Text("No packages available yet.", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 } else {
                     credit.packages.forEach { pkg ->
-                        Row(
-                            Modifier.fillMaxWidth().padding(vertical = 6.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
+                        Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                             Text("💎", fontSize = 20.sp)
                             Spacer(Modifier.width(10.dp))
                             Column(Modifier.weight(1f)) {
@@ -511,8 +497,6 @@ private fun DepositDialog(vm: WifiViewModel, credit: CreditUi) {
     }
 }
 
-/* ============================== confirm (Nagad logo + number) ============================== */
-
 @Composable
 private fun BuyConfirmDialog(vm: WifiViewModel, pkg: Pkg, nagad: String, onClose: () -> Unit) {
     val context = LocalContext.current
@@ -530,7 +514,6 @@ private fun BuyConfirmDialog(vm: WifiViewModel, pkg: Pkg, nagad: String, onClose
                 Text("${pkg.credits} diamonds — ${priceLabel(pkg.price)}", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Spacer(Modifier.height(16.dp))
 
-                // Nagad number with logo
                 Row(
                     Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
                         .background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.4f))
@@ -656,210 +639,255 @@ private fun PendingDialog(vm: WifiViewModel, credit: CreditUi) {
     }
 }
 
-/* ============================== add wifi ============================== */
+/* ============================== wifi detail (wp popup) ============================== */
 
 @Composable
-private fun AddWifiDialog(vm: WifiViewModel, credit: CreditUi, networks: List<NetworkUi>) {
-    var selected by remember { mutableStateOf<NetworkUi?>(null) }
-    var password by remember { mutableStateOf("") }
-    val pwOk = password.length >= 8
+private fun WifiDetailDialog(vm: WifiViewModel, network: NetworkUi, unlocked: Boolean, credit: CreditUi) {
+    val context = LocalContext.current
+    val clipboard = LocalClipboardManager.current
+    val known = network.known
+    val sec = shortSecurity(network.capabilities)
+    var showAdd by remember { mutableStateOf(false) }
+    var addPass by remember { mutableStateOf("") }
 
-    Dialog(onDismissRequest = { vm.closeAddWifi() }) {
+    Dialog(onDismissRequest = { vm.closeNetwork() }) {
         Card(Modifier.fillMaxWidth(), shape = RoundedCornerShape(20.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
             Column(Modifier.padding(20.dp).verticalScroll(rememberScrollState())) {
-                Text("Add WiFi", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-                Text("Select a network near you, enter its password. +1 💎 after admin approves.", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Box(
+                        Modifier.size(44.dp).clip(RoundedCornerShape(12.dp))
+                            .background(if (known != null) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            if (known != null) Icons.Filled.LockOpen else Icons.Filled.Wifi,
+                            null,
+                            tint = if (known != null) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(22.dp),
+                        )
+                    }
+                    Spacer(Modifier.width(12.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text(network.ssid, fontWeight = FontWeight.Bold, fontSize = 16.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(network.bssid, fontFamily = FontFamily.Monospace, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    Box(Modifier.size(8.dp).clip(CircleShape).background(signalColor(network.level)))
+                    Spacer(Modifier.width(4.dp))
+                    Text("${network.level} dBm", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                Spacer(Modifier.height(8.dp))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    AssistChip(onClick = {}, label = { Text(sec, fontSize = 11.sp) })
+                    Spacer(Modifier.width(6.dp))
+                    Text(bandLabel(network.frequency), fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                Spacer(Modifier.height(12.dp))
+                HorizontalDivider(color = MaterialTheme.colorScheme.outline)
                 Spacer(Modifier.height(14.dp))
 
-                if (selected == null) {
-                    Text("Nearby networks", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                    Spacer(Modifier.height(6.dp))
-                    if (networks.isEmpty()) {
-                        Text("No networks scanned yet — pull to refresh and try again.", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                if (known != null) {
+                    if (!unlocked) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text("🔒 Password locked", fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+                            Button(onClick = { vm.unlock(network.ssid) }, enabled = !credit.busy) {
+                                Text("Unlock (1 💎)")
+                            }
+                        }
                     } else {
-                        Column(Modifier.height(260.dp).verticalScroll(rememberScrollState())) {
-                            networks.take(30).forEach { net ->
-                                Row(
-                                    Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp))
-                                        .clickable { selected = net }
-                                        .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f))
-                                        .padding(horizontal = 12.dp, vertical = 10.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                ) {
-                                    Icon(Icons.Filled.Wifi, null, modifier = Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
-                                    Spacer(Modifier.width(10.dp))
-                                    Text(net.ssid, fontWeight = FontWeight.Medium, modifier = Modifier.weight(1f))
-                                }
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(Icons.Filled.Key, null, modifier = Modifier.size(16.dp), tint = MaterialTheme.colorScheme.primary)
+                            Spacer(Modifier.width(6.dp))
+                            Text(known.password, fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+                            IconButton(onClick = {
+                                clipboard.setText(AnnotatedString(known.password))
+                                Toast.makeText(context, "Password copied", Toast.LENGTH_SHORT).show()
+                            }) {
+                                Icon(Icons.Filled.ContentCopy, "Copy", tint = MaterialTheme.colorScheme.primary)
+                            }
+                        }
+                        Spacer(Modifier.height(10.dp))
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Button(
+                                onClick = {
+                                    clipboard.setText(AnnotatedString(known.password))
+                                    Toast.makeText(context, "Password copied — choose the network and paste", Toast.LENGTH_LONG).show()
+                                    WifiConnector.openWifiSettings(context)
+                                },
+                            ) {
+                                Icon(Icons.Filled.Wifi, null, modifier = Modifier.size(16.dp))
+                                Spacer(Modifier.width(6.dp))
+                                Text("Connect", fontSize = 13.sp)
+                            }
+                            OutlinedButton(onClick = {
+                                clipboard.setText(AnnotatedString(known.password))
+                                Toast.makeText(context, "Password copied", Toast.LENGTH_SHORT).show()
+                            }) {
+                                Icon(Icons.Filled.ContentCopy, null, modifier = Modifier.size(15.dp))
+                                Spacer(Modifier.width(6.dp))
+                                Text("Copy", fontSize = 13.sp)
                             }
                         }
                     }
                 } else {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(Icons.Filled.Wifi, null, modifier = Modifier.size(18.dp), tint = MaterialTheme.colorScheme.primary)
-                        Spacer(Modifier.width(8.dp))
-                        Text(selected!!.ssid, fontWeight = FontWeight.Bold, fontSize = 16.sp, modifier = Modifier.weight(1f))
-                        TextButton(onClick = { selected = null }) { Text("Change") }
+                    Text("No saved password yet — add one below.", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+
+                Spacer(Modifier.height(16.dp))
+                HorizontalDivider(color = MaterialTheme.colorScheme.outline)
+                Spacer(Modifier.height(14.dp))
+
+                if (!showAdd) {
+                    OutlinedButton(onClick = { showAdd = true }, modifier = Modifier.fillMaxWidth()) {
+                        Text("➕ Add WiFi password")
                     }
-                    Text(selected!!.bssid, fontFamily = FontFamily.Monospace, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Spacer(Modifier.height(12.dp))
+                } else {
+                    Text("Share the correct password for this network (+1 💎 on approval)", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Spacer(Modifier.height(8.dp))
                     OutlinedTextField(
-                        value = password,
-                        onValueChange = { password = it },
+                        value = addPass,
+                        onValueChange = { addPass = it },
                         modifier = Modifier.fillMaxWidth(),
                         label = { Text("Password") },
                         singleLine = true,
                         visualTransformation = PasswordVisualTransformation(),
                     )
-                    if (password.isNotEmpty() && !pwOk) {
+                    if (addPass.isNotEmpty() && addPass.length < 8) {
                         Spacer(Modifier.height(4.dp))
                         Text("Password must be at least 8 characters", fontSize = 11.sp, color = MaterialTheme.colorScheme.error)
                     }
-                    if (credit.wifiMsg != null) {
-                        Spacer(Modifier.height(8.dp))
-                        Text(credit.wifiMsg, fontSize = 13.sp, color = MaterialTheme.colorScheme.secondary)
-                    }
-                    Spacer(Modifier.height(16.dp))
+                    Spacer(Modifier.height(10.dp))
                     Button(
-                        onClick = { vm.submitWifi(selected!!.ssid, selected!!.bssid, password, shortSecurity(selected!!.capabilities)) },
+                        onClick = { vm.submitWifi(network.ssid, network.bssid, addPass, shortSecurity(network.capabilities)) },
                         modifier = Modifier.fillMaxWidth(),
-                        enabled = pwOk && !credit.busy,
+                        enabled = addPass.length >= 8 && !credit.busy,
                     ) { Text("Submit for approval") }
+                }
+                if (credit.wifiMsg != null) {
+                    Spacer(Modifier.height(8.dp))
+                    Text(credit.wifiMsg, fontSize = 13.sp, color = MaterialTheme.colorScheme.secondary)
                 }
 
                 Spacer(Modifier.height(10.dp))
-                TextButton(onClick = { vm.closeAddWifi() }, modifier = Modifier.fillMaxWidth()) { Text("Close") }
+                TextButton(onClick = { vm.openReport(network.ssid) }, modifier = Modifier.fillMaxWidth()) {
+                    Text("⚠️ Report this network")
+                }
+                if (credit.reportMsg != null) {
+                    Spacer(Modifier.height(4.dp))
+                    Text(credit.reportMsg, fontSize = 13.sp, color = MaterialTheme.colorScheme.secondary)
+                }
+
+                Spacer(Modifier.height(6.dp))
+                TextButton(onClick = { vm.closeNetwork() }, modifier = Modifier.fillMaxWidth()) { Text("Close") }
             }
         }
+    }
+}
+
+/* ============================== report ============================== */
+
+@Composable
+private fun ReportDialog(vm: WifiViewModel, credit: CreditUi) {
+    val reasons = listOf("Password wrong", "Password changed", "Low speed", "No connection", "Other")
+    Dialog(onDismissRequest = { vm.closeReport() }) {
+        Card(Modifier.fillMaxWidth(), shape = RoundedCornerShape(20.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
+            Column(Modifier.padding(20.dp)) {
+                Text("Report network", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                Text("What's the problem with this network?", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Spacer(Modifier.height(12.dp))
+                reasons.forEach { r ->
+                    Row(
+                        Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).clickable { vm.submitReport(r) }.padding(horizontal = 12.dp, vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(r, fontWeight = FontWeight.Medium, modifier = Modifier.weight(1f))
+                        Text("›", fontSize = 18.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
+                Spacer(Modifier.height(8.dp))
+                TextButton(onClick = { vm.closeReport() }, modifier = Modifier.fillMaxWidth()) { Text("Cancel") }
+            }
+        }
+    }
+}
+
+/* ============================== no balance ============================== */
+
+@Composable
+private fun NoBalanceDialog(onDismiss: () -> Unit) {
+    Dialog(onDismissRequest = onDismiss) {
+        Box(Modifier.fillMaxSize().padding(bottom = 70.dp), contentAlignment = Alignment.BottomCenter) {
+            Text(
+                "ব্যালেন্স নাই",
+                fontWeight = FontWeight.Bold,
+                modifier = Modifier
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(MaterialTheme.colorScheme.surfaceVariant)
+                    .padding(horizontal = 22.dp, vertical = 12.dp),
+            )
+        }
+    }
+    LaunchedEffect(Unit) {
+        delay(2000)
+        onDismiss()
     }
 }
 
 /* ============================== network card ============================== */
 
 @Composable
-private fun NetworkCard(
-    network: NetworkUi,
-    expanded: Boolean,
-    revealed: Boolean,
-    onToggleExpand: () -> Unit,
-    onReveal: () -> Unit,
-) {
-    val context = LocalContext.current
-    val clipboard = LocalClipboardManager.current
+private fun NetworkCard(network: NetworkUi, onClick: () -> Unit) {
     val known = network.known
     val sec = shortSecurity(network.capabilities)
-    val strengthColor = signalColor(network.level)
 
     Card(
-        modifier = Modifier.fillMaxWidth().clickable(onClick = onToggleExpand),
+        modifier = Modifier.fillMaxWidth().clickable(onClick = onClick),
         shape = RoundedCornerShape(16.dp),
         colors = CardDefaults.cardColors(
             containerColor = if (known != null) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.35f) else MaterialTheme.colorScheme.surface
         ),
     ) {
-        Column(Modifier.padding(16.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Box(
-                    Modifier.size(44.dp).clip(RoundedCornerShape(12.dp))
-                        .background(if (known != null) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Icon(
-                        if (known != null) Icons.Filled.LockOpen else Icons.Filled.Wifi,
-                        null,
-                        tint = if (known != null) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.size(22.dp),
-                    )
-                }
-                Spacer(Modifier.width(12.dp))
+        Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+            Box(
+                Modifier.size(44.dp).clip(RoundedCornerShape(12.dp))
+                    .background(if (known != null) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    if (known != null) Icons.Filled.LockOpen else Icons.Filled.Wifi,
+                    null,
+                    tint = if (known != null) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(22.dp),
+                )
+            }
+            Spacer(Modifier.width(12.dp))
 
-                Column(Modifier.weight(1f)) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(
-                            network.ssid,
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 16.sp,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f),
-                        )
-                        Spacer(Modifier.width(8.dp))
-                        Box(Modifier.size(8.dp).clip(CircleShape).background(strengthColor))
-                        Spacer(Modifier.width(4.dp))
-                        Text("${network.level} dBm", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
-                    Spacer(Modifier.height(3.dp))
-                    Text(
-                        network.bssid,
-                        fontFamily = FontFamily.Monospace,
-                        fontSize = 12.sp,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    Spacer(Modifier.height(8.dp))
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        AssistChip(onClick = {}, label = { Text(sec, fontSize = 11.sp) })
+            Column(Modifier.weight(1f)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(network.ssid, fontWeight = FontWeight.Bold, fontSize = 16.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                    Spacer(Modifier.width(8.dp))
+                    Box(Modifier.size(8.dp).clip(CircleShape).background(signalColor(network.level)))
+                    Spacer(Modifier.width(4.dp))
+                    Text("${network.level} dBm", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                Spacer(Modifier.height(3.dp))
+                Text(network.bssid, fontFamily = FontFamily.Monospace, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Spacer(Modifier.height(8.dp))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    AssistChip(onClick = {}, label = { Text(sec, fontSize = 11.sp) })
+                    Spacer(Modifier.width(6.dp))
+                    Text(bandLabel(network.frequency), fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    if (known != null) {
                         Spacer(Modifier.width(6.dp))
-                        Text(bandLabel(network.frequency), fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        if (known != null) {
-                            Spacer(Modifier.width(6.dp))
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Icon(Icons.Filled.CheckCircle, null, modifier = Modifier.size(13.dp), tint = MaterialTheme.colorScheme.secondary)
-                                Spacer(Modifier.width(3.dp))
-                                Text("Saved", fontSize = 11.sp, color = MaterialTheme.colorScheme.secondary, fontWeight = FontWeight.SemiBold)
-                            }
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(Icons.Filled.CheckCircle, null, modifier = Modifier.size(13.dp), tint = MaterialTheme.colorScheme.secondary)
+                            Spacer(Modifier.width(3.dp))
+                            Text("Saved", fontSize = 11.sp, color = MaterialTheme.colorScheme.secondary, fontWeight = FontWeight.SemiBold)
                         }
                     }
                 }
             }
-
-            if (known != null && expanded) {
-                Spacer(Modifier.height(14.dp))
-                HorizontalDivider(color = MaterialTheme.colorScheme.outline)
-                Spacer(Modifier.height(14.dp))
-
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(Icons.Filled.Key, null, modifier = Modifier.size(16.dp), tint = MaterialTheme.colorScheme.primary)
-                    Spacer(Modifier.width(6.dp))
-                    Text(
-                        if (revealed) known.password else "••••••••",
-                        fontFamily = FontFamily.Monospace,
-                        fontWeight = FontWeight.Bold,
-                        modifier = Modifier.weight(1f),
-                    )
-                    TextButton(onClick = onReveal) {
-                        Icon(
-                            if (revealed) Icons.Filled.VisibilityOff else Icons.Filled.Visibility,
-                            null,
-                            modifier = Modifier.size(18.dp),
-                        )
-                    }
-                }
-                Spacer(Modifier.height(10.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Button(
-                        onClick = {
-                            clipboard.setText(AnnotatedString(known.password))
-                            Toast.makeText(context, "Password copied — choose the network and paste", Toast.LENGTH_LONG).show()
-                            WifiConnector.openWifiSettings(context)
-                        },
-                    ) {
-                        Icon(Icons.Filled.Wifi, null, modifier = Modifier.size(16.dp))
-                        Spacer(Modifier.width(6.dp))
-                        Text("Connect", fontSize = 13.sp)
-                    }
-                    OutlinedButton(
-                        onClick = {
-                            clipboard.setText(AnnotatedString(known.password))
-                            Toast.makeText(context, "Password copied", Toast.LENGTH_SHORT).show()
-                        },
-                    ) {
-                        Icon(Icons.Filled.ContentCopy, null, modifier = Modifier.size(15.dp))
-                        Spacer(Modifier.width(6.dp))
-                        Text("Copy", fontSize = 13.sp)
-                    }
-                }
-            }
+            Spacer(Modifier.width(8.dp))
+            Text("›", fontSize = 20.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
 }
