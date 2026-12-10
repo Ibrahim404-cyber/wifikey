@@ -26,8 +26,9 @@
   label{font-size:12px;color:var(--muted);display:block;margin-bottom:5px}
   .field{flex:1;min-width:160px}
   button{cursor:pointer;border:none;border-radius:9px;padding:10px 16px;font-size:14px;font-weight:600;
-       background:var(--acc2);color:#fff;transition:filter .15s}
+       background:var(--acc2);color:#fff;transition:filter .15s, transform .05s}
   button:hover{filter:brightness(1.1)}
+  button:active{transform:scale(.97)}
   button.ghost{background:transparent;border:1px solid var(--line);color:var(--txt)}
   button.danger{background:var(--err)}
   button.small{padding:6px 10px;font-size:12px}
@@ -50,6 +51,10 @@
   details{color:var(--muted);font-size:12px;margin-top:16px}
   details summary{cursor:pointer;color:var(--acc)}
   code{background:var(--panel2);padding:1px 5px;border-radius:5px;font-size:12px}
+  #logs{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12px;
+       max-height:300px;overflow-y:auto;background:var(--panel2);
+       border:1px solid var(--line);border-radius:9px;padding:10px;color:var(--muted)}
+  #logs div{padding:2px 0;border-bottom:1px solid rgba(255,255,255,.04)}
 </style>
 </head>
 <body>
@@ -68,7 +73,7 @@
     <div class="row mt">
       <button id="btnLogin">Sign in</button>
       <div class="muted">or</div>
-      <button class="ghost" id="btnSignup">Sign up (then I'll promote you)</button>
+      <button class="ghost" id="btnSignup">Sign up</button>
     </div>
     <p id="authMsg" class="mt"></p>
   </div>
@@ -148,6 +153,15 @@
           <button id="btnAddAdmin">Add admin</button>
         </div>
       </div>
+
+      <!-- logs -->
+      <div class="card">
+        <div class="spread mb">
+          <h1 style="font-size:17px">📋 Action log</h1>
+          <button class="ghost small" onclick="clearLogs()">Clear</button>
+        </div>
+        <div id="logs"></div>
+      </div>
     </div>
   </div>
 
@@ -174,16 +188,41 @@ let toastTimer = null;
 function toast(msg, ok=true){ const t=$("toast"); t.textContent=msg; t.className="toast "+(ok?"ok":"err");
   clearTimeout(toastTimer); toastTimer=setTimeout(()=>t.className="toast hidden",3000); }
 
+// ---- action log ----
+function log(msg, ok=true){
+  const box = $("logs");
+  if(!box) return;
+  const line = document.createElement("div");
+  line.style.color = ok ? "var(--muted)" : "var(--err)";
+  const now = new Date().toLocaleTimeString("en-GB");
+  line.textContent = `[${now}] ${ok ? "✓" : "✗"} ${msg}`;
+  box.prepend(line);
+  while(box.children.length > 250) box.removeChild(box.lastChild);
+  console.log(`[${now}]`, ok ? "OK" : "ERR", msg);
+}
+function clearLogs(){ const b=$("logs"); if(b) b.innerHTML=""; log("log cleared"); }
+
+// log every button click automatically (proves the click registered)
+document.addEventListener("click", e => {
+  const b = e.target.closest("button");
+  if(b){ log("clicked → " + (b.innerText.trim() || b.id)); }
+});
+
 function show(el){ el.classList.remove("hidden"); }
 function hide(el){ el.classList.add("hidden"); }
 
 // ---------- auth ----------
 async function refreshSession(){
-  const { data:{ user } } = await sb.auth.getUser();
-  if(!user){ hide($("appView")); show($("authView")); return false; }
+  const { data:{ user }, error } = await sb.auth.getUser();
+  if(error || !user){
+    log("no session — showing login", false);
+    hide($("appView")); show($("authView")); return false;
+  }
   show($("appView")); hide($("authView")); $("who").textContent = user.email;
-  const { data:admin, error } = await sb.rpc("is_admin");
-  const ok = !error && admin===true;
+  log("session restored: " + user.email);
+  const { data:admin, error:rpcErr } = await sb.rpc("is_admin");
+  const ok = !rpcErr && admin===true;
+  log("is_admin() = " + admin + (rpcErr ? " (err: "+rpcErr.message+")" : ""));
   $("roleBadge").textContent = ok ? "ADMIN" : "NOT ADMIN";
   $("roleBadge").className = "chip " + (ok?"on":"off");
   if(ok){ hide($("notAdminView")); show($("adminView")); await loadData(); }
@@ -192,22 +231,28 @@ async function refreshSession(){
 }
 
 $("btnLogin").onclick = async () => {
-  const { error } = await sb.auth.signInWithPassword({ email:$("email").value.trim(), password:$("pass").value });
-  if(error){ $("authMsg").textContent = error.message; return; }
+  const email = $("email").value.trim();
+  log("signInWithPassword → " + email);
+  const { data, error } = await sb.auth.signInWithPassword({ email, password:$("pass").value });
+  if(error){ $("authMsg").textContent = error.message; log("login failed: " + error.message, false); return; }
+  log("login OK (uid " + (data.user?.id||"?").slice(0,8) + "…)");
   $("authMsg").textContent=""; $("pass").value=""; await refreshSession();
 };
 $("btnSignup").onclick = async () => {
-  const { data, error } = await sb.auth.signUp({ email:$("email").value.trim(), password:$("pass").value });
-  if(error){ $("authMsg").textContent = error.message; return; }
-  $("authMsg").textContent = "Signed up — ask the owner to add you to the admin allow-list.";
+  const email = $("email").value.trim();
+  log("signUp → " + email);
+  const { data, error } = await sb.auth.signUp({ email, password:$("pass").value });
+  if(error){ $("authMsg").textContent = error.message; log("signup failed: " + error.message, false); return; }
+  log("signup OK" + (data.session ? " (auto-confirmed, session ready)" : " (email verification pending)"));
+  $("authMsg").textContent = "Signed up — if your email is in the allow-list you're admin now.";
 };
-$("btnLogout").onclick = async () => { await sb.auth.signOut(); location.reload(); };
+$("btnLogout").onclick = async () => { await sb.auth.signOut(); log("signed out"); location.reload(); };
 
 // ---------- data ----------
 async function loadData(){
-  // networks
   const { data, error } = await sb.from("wifi_passwords").select("*").order("ssid", {ascending:true});
-  if(error){ toast("load failed: "+error.message, false); return; }
+  if(error){ log("load networks failed: " + error.message, false); toast("load failed: "+error.message, false); return; }
+  log("loaded " + data.length + " network(s)");
   let active=0, hidden=0;
   $("rows").innerHTML = data.map(r => {
     if(r.active) active++; else hidden++;
@@ -228,24 +273,29 @@ async function loadData(){
   $("statActive").textContent = active;
   $("statInactive").textContent = hidden;
 
-  // admins
-  const { data:admins } = await sb.from("admins").select("*").order("email");
-  $("adminList").innerHTML = (admins||[]).map(a =>
-    `<li class="row" style="justify-content:space-between;padding:6px 0;border-bottom:1px solid var(--line)">
-      <span class="mono">${esc(a.email)}</span>
-      <button class="small danger" onclick="delAdmin('${esc(a.email)}')">remove</button></li>`).join("");
+  const { data:admins, error:aErr } = await sb.from("admins").select("*").order("email");
+  if(aErr){ log("load admins failed: " + aErr.message, false); }
+  else {
+    log("admins: " + (admins||[]).map(a=>a.email).join(", "));
+    $("adminList").innerHTML = (admins||[]).map(a =>
+      `<li class="row" style="justify-content:space-between;padding:6px 0;border-bottom:1px solid var(--line)">
+        <span class="mono">${esc(a.email)}</span>
+        <button class="small danger" onclick="delAdmin('${esc(a.email)}')">remove</button></li>`).join("");
+  }
 }
 
 async function addRow(ssid,bssid,password,security,note,active){
+  log(`insert wifi_passwords → ssid="${ssid}", bssid="${bssid||""}", sec="${security}", active=${active}`);
   const { error } = await sb.from("wifi_passwords").insert({
     ssid, bssid: bssid||null, password, security, note: note||null, active
   });
-  if(error) toast("add failed: "+error.message, false); else { toast("Added ✓"); clearForm(); await loadData(); }
+  if(error){ log("add failed: " + error.message, false); toast("add failed: "+error.message, false); }
+  else { log("added ✓ — ssid=" + ssid); toast("Added ✓"); clearForm(); await loadData(); }
 }
 
 $("btnAdd").onclick = () => {
   const ssid=$("inSsid").value.trim(), pw=$("inPass").value;
-  if(!ssid || !pw){ toast("SSID and Password are required", false); return; }
+  if(!ssid || !pw){ log("add skipped: SSID or Password empty", false); toast("SSID and Password are required", false); return; }
   addRow(ssid, $("inBssid").value.trim(), pw, $("inSec").value, $("inNote").value.trim(), $("inActive").value==="true");
 };
 
@@ -255,41 +305,50 @@ $("btnBulk").onclick = async () => {
     const p = l.split(",").map(x=>x.trim());
     return { ssid:p[0], bssid:p[1]||null, password:p[2]||"", security:p[3]||"WPA2", note:null, active:true };
   }).filter(r => r.ssid && r.password);
-  if(!rows.length){ toast("No valid rows", false); return; }
+  log(`bulk import → ${lines.length} line(s) → ${rows.length} valid row(s)`);
+  if(!rows.length){ log("bulk: no valid rows", false); toast("No valid rows", false); return; }
   const { error } = await sb.from("wifi_passwords").insert(rows);
-  if(error) toast("import failed: "+error.message, false);
-  else { toast(`Imported ${rows.length} ✓`); $("bulk").value=""; await loadData(); }
+  if(error){ log("bulk failed: " + error.message, false); toast("import failed: "+error.message, false); }
+  else { log(`bulk imported ${rows.length} ✓`); toast(`Imported ${rows.length} ✓`); $("bulk").value=""; await loadData(); }
 };
 
 window.toggle = async (id, active) => {
+  log(`update wifi_passwords → active=${active} (id ${id.slice(0,8)}…)`);
   const { error } = await sb.from("wifi_passwords").update({ active }).eq("id", id);
-  if(error) toast("update failed: "+error.message, false); else await loadData();
+  if(error){ log("toggle failed: " + error.message, false); toast("update failed: "+error.message, false); }
+  else { log("toggled ✓"); await loadData(); }
 };
 window.del = async id => {
-  if(!confirm("Delete this network?")) return;
+  if(!confirm("Delete this network?")){ log("delete cancelled"); return; }
+  log(`delete wifi_passwords → id ${id.slice(0,8)}…`);
   const { error } = await sb.from("wifi_passwords").delete().eq("id", id);
-  if(error) toast("delete failed: "+error.message, false); else { toast("Deleted"); await loadData(); }
+  if(error){ log("delete failed: " + error.message, false); toast("delete failed: "+error.message, false); }
+  else { log("deleted ✓"); toast("Deleted"); await loadData(); }
 };
 
 $("btnAddAdmin").onclick = async () => {
   const email = $("admEmail").value.trim();
-  if(!email){ return; }
+  if(!email){ log("add admin skipped: empty email", false); return; }
+  log(`insert admins → ${email}`);
   const { error } = await sb.from("admins").insert({ email });
-  if(error) toast("add admin failed: "+error.message, false);
-  else { toast("Admin added ✓"); $("admEmail").value=""; await loadData(); }
+  if(error){ log("add admin failed: " + error.message, false); toast("add admin failed: "+error.message, false); }
+  else { log("admin added ✓ — " + email); toast("Admin added ✓"); $("admEmail").value=""; await loadData(); }
 };
 window.delAdmin = async email => {
-  if(!confirm("Remove admin "+email+"?")) return;
+  if(!confirm("Remove admin "+email+"?")){ log("remove admin cancelled"); return; }
+  log(`delete admins → ${email}`);
   const { error } = await sb.from("admins").delete().eq("email", email);
-  if(error) toast("remove failed: "+error.message, false); else await loadData();
+  if(error){ log("remove admin failed: " + error.message, false); toast("remove failed: "+error.message, false); }
+  else { log("admin removed ✓ — " + email); await loadData(); }
 };
 
 function esc(s){ return String(s??"").replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c])); }
 function clearForm(){ ["inSsid","inBssid","inPass","inNote"].forEach(id=>$(id).value=""); }
 
 // ---------- boot ----------
+log("panel loaded — connecting to " + URL);
 refreshSession();
-sb.auth.onAuthStateChange(() => refreshSession());
+sb.auth.onAuthStateChange((event) => { log("auth state: " + event); refreshSession(); });
 </script>
 </body>
 </html>
