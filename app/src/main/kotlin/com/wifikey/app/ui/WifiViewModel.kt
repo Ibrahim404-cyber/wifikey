@@ -13,7 +13,11 @@ import com.wifikey.app.data.Profile
 import com.wifikey.app.data.WifiPassword
 import com.wifikey.app.data.WifiRepository
 import com.wifikey.app.data.WifiRequest
+import com.wifikey.app.BuildConfig
+import com.wifikey.app.data.UpdateRepository
+import com.wifikey.app.update.UpdateManager
 import com.wifikey.app.wifi.WifiScanner
+import java.io.File
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -71,6 +75,14 @@ data class CreditUi(
     val reportMsg: String? = null,
 )
 
+data class UpdateUi(
+    val required: Boolean = false,
+    val versionName: String = "",
+    val progress: Float? = null,
+    val done: Boolean = false,
+    val error: String? = null,
+)
+
 class WifiViewModel(app: Application) : AndroidViewModel(app) {
 
     private val repo = WifiRepository(app)
@@ -88,6 +100,12 @@ class WifiViewModel(app: Application) : AndroidViewModel(app) {
 
     private val _credit = MutableStateFlow(CreditUi())
     val credit: StateFlow<CreditUi> = _credit.asStateFlow()
+
+    private val updateRepo = UpdateRepository()
+    private val _update = MutableStateFlow(UpdateUi())
+    val update: StateFlow<UpdateUi> = _update.asStateFlow()
+    private var pendingApkUrl: String = ""
+    private var pendingFile: File? = null
 
     init {
         viewModelScope.launch {
@@ -139,6 +157,42 @@ class WifiViewModel(app: Application) : AndroidViewModel(app) {
             _state.value = UiState()
             _credit.value = CreditUi()
         }
+    }
+
+    /* ------------------------------ app update (forced) ------------------------------ */
+
+    fun checkUpdate() {
+        viewModelScope.launch {
+            val u = updateRepo.check()
+            if (u != null && u.versionCode > BuildConfig.VERSION_CODE) {
+                pendingApkUrl = u.apkUrl
+                _update.value = UpdateUi(required = true, versionName = u.versionName)
+            }
+        }
+    }
+
+    fun downloadUpdate() {
+        viewModelScope.launch {
+            if (pendingApkUrl.isBlank()) {
+                _update.update { it.copy(error = "No download link") }
+                return@launch
+            }
+            _update.update { it.copy(progress = 0f, error = null, done = false) }
+            try {
+                val f = UpdateManager.download(getApplication(), pendingApkUrl) { p ->
+                    _update.update { it.copy(progress = p) }
+                }
+                pendingFile = f
+                _update.update { it.copy(progress = 1f, done = true) }
+            } catch (e: Exception) {
+                _update.update { it.copy(progress = null, error = e.message ?: "Download failed") }
+            }
+        }
+    }
+
+    fun installUpdate() {
+        val f = pendingFile ?: return
+        UpdateManager.install(getApplication(), f)
     }
 
     /* ------------------------------ scanning ------------------------------ */

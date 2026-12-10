@@ -58,6 +58,7 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -209,6 +210,7 @@ private fun LoginScreen(vm: WifiViewModel, auth: AuthUi) {
 private fun AuthedGate(vm: WifiViewModel, phone: String) {
     val context = LocalContext.current
     val state by vm.state.collectAsStateWithLifecycle()
+    val update by vm.update.collectAsStateWithLifecycle()
 
     var granted by remember { mutableStateOf(hasLocationPermission(context)) }
     var locationOn by remember { mutableStateOf(isLocationEnabled(context)) }
@@ -226,6 +228,7 @@ private fun AuthedGate(vm: WifiViewModel, phone: String) {
     DisposableEffect(lifecycleOwner) {
         val obs = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) {
+                vm.checkUpdate()
                 val g = hasLocationPermission(context)
                 val l = isLocationEnabled(context)
                 val newlyReady = (g && l) && !(granted && locationOn)
@@ -242,10 +245,16 @@ private fun AuthedGate(vm: WifiViewModel, phone: String) {
     }
 
     LaunchedEffect(Unit) {
+        vm.checkUpdate()
         if (hasLocationPermission(context) && isLocationEnabled(context)) {
             vm.syncData()
             vm.startScanning()
         }
+    }
+
+    if (update.required) {
+        UpdateScreen(vm = vm, update = update)
+        return
     }
 
     when {
@@ -698,12 +707,6 @@ private fun WifiDetailDialog(vm: WifiViewModel, network: NetworkUi, unlocked: Bo
                             Icon(Icons.Filled.Key, null, modifier = Modifier.size(16.dp), tint = MaterialTheme.colorScheme.primary)
                             Spacer(Modifier.width(6.dp))
                             Text(known.password, fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
-                            IconButton(onClick = {
-                                clipboard.setText(AnnotatedString(known.password))
-                                Toast.makeText(context, "Password copied", Toast.LENGTH_SHORT).show()
-                            }) {
-                                Icon(Icons.Filled.ContentCopy, "Copy", tint = MaterialTheme.colorScheme.primary)
-                            }
                         }
                         Spacer(Modifier.height(10.dp))
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -893,6 +896,59 @@ private fun NetworkCard(network: NetworkUi, onClick: () -> Unit) {
 }
 
 /* ============================== misc screens ============================== */
+
+@Composable
+private fun UpdateScreen(vm: WifiViewModel, update: UpdateUi) {
+    Box(
+        Modifier.fillMaxSize()
+            .background(Brush.verticalGradient(listOf(MaterialTheme.colorScheme.background, MaterialTheme.colorScheme.surfaceVariant)))
+            .padding(24.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.fillMaxWidth()) {
+            Box(
+                Modifier.size(72.dp).clip(RoundedCornerShape(22.dp)).background(MaterialTheme.colorScheme.primaryContainer),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text("⬇️", fontSize = 34.sp)
+            }
+            Spacer(Modifier.height(16.dp))
+            Text("Update required", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+            Spacer(Modifier.height(6.dp))
+            Text(
+                "Version ${update.versionName.ifBlank { "new" }} is available. You must update to continue.",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Spacer(Modifier.height(24.dp))
+
+            when {
+                update.error != null -> {
+                    Text(update.error, color = MaterialTheme.colorScheme.error, fontSize = 13.sp)
+                    Spacer(Modifier.height(8.dp))
+                    Button(onClick = { vm.downloadUpdate() }, modifier = Modifier.fillMaxWidth()) { Text("Retry") }
+                }
+                update.progress == null -> {
+                    Button(onClick = { vm.downloadUpdate() }, modifier = Modifier.fillMaxWidth()) { Text("Download & Install") }
+                }
+                update.progress != null && !update.done -> {
+                    LinearProgressIndicator(progress = { update.progress ?: 0f }, modifier = Modifier.fillMaxWidth())
+                    Spacer(Modifier.height(8.dp))
+                    Text(
+                        "${((update.progress ?: 0f) * 100).toInt()}% downloaded",
+                        fontSize = 13.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                update.done -> {
+                    Text("✅ Download complete", color = MaterialTheme.colorScheme.secondary, fontWeight = FontWeight.SemiBold)
+                    Spacer(Modifier.height(12.dp))
+                    Button(onClick = { vm.installUpdate() }, modifier = Modifier.fillMaxWidth()) { Text("Install") }
+                }
+            }
+        }
+    }
+}
 
 @Composable
 private fun PermissionScreen(onGrant: () -> Unit) {
