@@ -172,7 +172,7 @@
       <div class="card">
         <h1 style="font-size:17px;margin-bottom:12px">🛒 Pending deposits</h1>
         <div style="overflow-x:auto"><table>
-          <thead><tr><th>Phone</th><th>Credits</th><th>Price</th><th>Status</th><th>When</th><th></th></tr></thead>
+          <thead><tr><th>Phone</th><th>Ref / TrxID</th><th>Amount ৳</th><th>Credits</th><th>Price</th><th>Status</th><th>When</th><th></th></tr></thead>
           <tbody id="orderRows"></tbody>
         </table></div>
       </div>
@@ -388,7 +388,9 @@ async function loadOrders(){
   const r = await rest("/orders?select=*&order=created_at.desc");
   if(!r.ok){ log("load orders failed: " + (r.data?.message||r.status), false); return; }
   $("orderRows").innerHTML = (r.data||[]).map(o =>
-    `<tr><td class="mono">${esc(o.phone||"—")}</td><td>${o.credits}</td><td>৳${o.price}</td>
+    `<tr><td class="mono">${esc(o.phone||"—")}</td>
+     <td class="mono">${esc(o.reference||"—")}</td><td>৳${o.amount_sent??"—"}</td>
+     <td>${o.credits}</td><td>৳${o.price}</td>
      <td>${o.status}</td><td class="muted">${(o.created_at||"").slice(0,16).replace("T"," ")}</td>
      <td>${o.status==="pending" ? `<button class="small" onclick="approveOrder('${o.id}')">approve</button> <button class="small danger" onclick="rejectOrder('${o.id}')">✕</button>` : ""}</td></tr>`).join("");
 }

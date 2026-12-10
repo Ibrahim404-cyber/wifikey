@@ -97,10 +97,15 @@ class CreditRepository(context: Context, private val auth: AuthRepository) {
         }
     }
 
-    suspend fun buy(packageId: String): ClaimResult {
+    suspend fun buy(packageId: String, reference: String, amount: Double): ClaimResult {
         val token = auth.currentSession()?.accessToken
             ?: return ClaimResult(false, message = "not signed in")
-        val body = rpc("/rpc/submit_order", token, JSONObject().put("p_package", packageId).toString())
+        val payload = JSONObject()
+            .put("p_package", packageId)
+            .put("p_reference", reference)
+            .put("p_amount", amount)
+            .toString()
+        val body = rpc("/rpc/submit_order", token, payload)
         return parseClaim(body)
     }
 

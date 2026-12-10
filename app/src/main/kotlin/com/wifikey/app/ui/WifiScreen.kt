@@ -96,6 +96,7 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.wifikey.app.data.Pkg
 import com.wifikey.app.wifi.WifiConnector
 
 @Composable
@@ -484,6 +485,7 @@ private fun MenuDialog(vm: WifiViewModel, credit: CreditUi) {
 private fun DepositDialog(vm: WifiViewModel, credit: CreditUi) {
     val context = LocalContext.current
     val clipboard = LocalClipboardManager.current
+    var buying by remember { mutableStateOf<Pkg?>(null) }
     Dialog(onDismissRequest = { vm.closeDeposit() }) {
         Card(Modifier.fillMaxWidth(), shape = RoundedCornerShape(20.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
             Column(Modifier.padding(20.dp).verticalScroll(rememberScrollState())) {
@@ -532,7 +534,7 @@ private fun DepositDialog(vm: WifiViewModel, credit: CreditUi) {
                                 Text("${pkg.credits} credits", fontWeight = FontWeight.SemiBold)
                                 Text(priceLabel(pkg.price), fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
-                            Button(onClick = { vm.buyPackage(pkg.id) }, enabled = !credit.busy) {
+                            Button(onClick = { buying = pkg }, enabled = !credit.busy) {
                                 Text("Buy")
                             }
                         }
@@ -546,6 +548,57 @@ private fun DepositDialog(vm: WifiViewModel, credit: CreditUi) {
                 TextButton(onClick = { vm.closeDeposit() }, modifier = Modifier.fillMaxWidth()) {
                     Text("Close")
                 }
+            }
+        }
+    }
+
+    buying?.let { p ->
+        BuyConfirmDialog(vm = vm, pkg = p, onClose = { buying = null })
+    }
+}
+
+@Composable
+private fun BuyConfirmDialog(vm: WifiViewModel, pkg: Pkg, onClose: () -> Unit) {
+    var ref by remember { mutableStateOf("") }
+    var amount by remember(pkg.id) {
+        mutableStateOf(if (pkg.price % 1.0 == 0.0) pkg.price.toInt().toString() else pkg.price.toString())
+    }
+    val canSubmit = ref.isNotBlank() && (amount.toDoubleOrNull() ?: 0.0) > 0.0
+    Dialog(onDismissRequest = onClose) {
+        Card(Modifier.fillMaxWidth(), shape = RoundedCornerShape(20.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
+            Column(Modifier.padding(20.dp)) {
+                Text("Confirm order", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                Text("${pkg.credits} credits — ${priceLabel(pkg.price)}", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Spacer(Modifier.height(16.dp))
+                OutlinedTextField(
+                    value = ref,
+                    onValueChange = { ref = it },
+                    modifier = Modifier.fillMaxWidth(),
+                    label = { Text("Sender last digits / TrxID") },
+                    singleLine = true,
+                )
+                Spacer(Modifier.height(10.dp))
+                OutlinedTextField(
+                    value = amount,
+                    onValueChange = { v -> amount = v.filter { it.isDigit() || it == '.' }.take(9) },
+                    modifier = Modifier.fillMaxWidth(),
+                    label = { Text("Amount sent (৳)") },
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                )
+                Spacer(Modifier.height(18.dp))
+                Button(
+                    onClick = {
+                        vm.buyPackage(pkg.id, ref.trim(), amount.toDoubleOrNull() ?: 0.0)
+                        onClose()
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                    enabled = canSubmit,
+                ) {
+                    Text("Submit order")
+                }
+                Spacer(Modifier.height(6.dp))
+                TextButton(onClick = onClose, modifier = Modifier.fillMaxWidth()) { Text("Cancel") }
             }
         }
     }

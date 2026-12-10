@@ -220,10 +220,10 @@ class WifiViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    fun buyPackage(id: String) {
+    fun buyPackage(id: String, reference: String, amount: Double) {
         viewModelScope.launch {
             _credit.update { it.copy(busy = true, buyMsg = null) }
-            val r = creditRepo.buy(id)
+            val r = creditRepo.buy(id, reference, amount)
             _credit.update { it.copy(busy = false, buyMsg = r.message) }
         }
     }
