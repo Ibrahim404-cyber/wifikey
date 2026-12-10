@@ -180,6 +180,8 @@ let token = localStorage.getItem("wk_token") || null;
 let refresh = localStorage.getItem("wk_refresh") || null;
 
 const $ = id => document.getElementById(id);
+function show(el){ el.classList.remove("hidden"); }
+function hide(el){ el.classList.add("hidden"); }
 let toastTimer = null;
 function toast(msg, ok=true){ const t=$("toast"); t.textContent=msg; t.className="toast "+(ok?"ok":"err");
   clearTimeout(toastTimer); toastTimer=setTimeout(()=>t.className="toast hidden",3000); }
