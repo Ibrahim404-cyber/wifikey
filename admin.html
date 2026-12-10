@@ -4,7 +4,6 @@
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
 <title>WiFi Key — Admin Panel</title>
-<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <style>
   :root{
     --bg:#0b1220; --panel:#111a2c; --panel2:#16233a; --line:#22304a;
@@ -63,7 +62,7 @@
   <!-- ===================== LOGIN ===================== -->
   <div id="authView" class="card">
     <h1>🔑 WiFi Key — Admin Panel</h1>
-    <p class="sub">Sign in to manage SSID / BSSID / Password entries. Only admin emails can write.</p>
+    <p class="sub">Sign in / sign up to manage SSID / BSSID / Password entries. Only admin emails can write.</p>
     <div class="row">
       <div class="field"><label>Email</label>
         <input id="email" type="email" placeholder="you@example.com" /></div>
@@ -94,14 +93,12 @@
     </div>
 
     <div id="adminView" class="hidden">
-      <!-- stats -->
       <div class="card spread">
         <div><div class="muted">Total networks</div><div style="font-size:26px;font-weight:800" id="statTotal">—</div></div>
         <div><div class="muted">Active</div><div style="font-size:26px;font-weight:800;color:var(--ok)" id="statActive">—</div></div>
         <div><div class="muted">Hidden</div><div style="font-size:26px;font-weight:800;color:var(--warn)" id="statInactive">—</div></div>
       </div>
 
-      <!-- add form -->
       <div class="card">
         <h1 style="font-size:17px;margin-bottom:12px">➕ Add network</h1>
         <div class="row">
@@ -123,7 +120,6 @@
         <div class="muted mt" style="font-size:12px">Changes go live instantly — the app picks them up as a <b>patch update</b> next time a user is online.</div>
       </div>
 
-      <!-- bulk -->
       <div class="card">
         <h1 style="font-size:17px;margin-bottom:6px">📥 Bulk import</h1>
         <p class="muted mb" style="font-size:12px">One per line: <code>SSID,BSSID,Password,Security</code> (BSSID & Security optional)</p>
@@ -131,7 +127,6 @@
         <button class="mt" id="btnBulk">Import all</button>
       </div>
 
-      <!-- table -->
       <div class="card">
         <h1 style="font-size:17px;margin-bottom:12px">📡 Network database</h1>
         <div style="overflow-x:auto">
@@ -144,7 +139,6 @@
         </div>
       </div>
 
-      <!-- admins -->
       <div class="card">
         <h1 style="font-size:17px;margin-bottom:12px">👥 Admin allow-list</h1>
         <ul id="adminList" style="list-style:none"></ul>
@@ -153,7 +147,6 @@
           <button id="btnAddAdmin">Add admin</button>
         </div>
       </div>
-
     </div>
   </div>
 
@@ -167,12 +160,12 @@
   </div>
 
   <details>
-    <summary>Config source (all values were extracted / provisioned)</summary>
+    <summary>Config source</summary>
     <p>
       Supabase URL: <code>https://fuptnjprvcmzpmqrrntz.supabase.co</code><br/>
-      Publishable (anon) key: <code>sb_publishable_RoumzuVEQPkozYg_vXHe8w__osKmVSp</code><br/>
-      Table: <code>public.wifi_passwords</code> (ssid, bssid, password, security, note, active, created_at, updated_at)<br/>
-      Auth: email/password (auto-confirm on). Admin check: RPC <code>is_admin()</code> vs <code>public.admins</code> table.
+      Anon key: <code>sb_publishable_RoumzuVEQPkozYg_vXHe8w__osKmVSp</code><br/>
+      Table: <code>public.wifi_passwords</code> · Admin: <code>is_admin()</code> vs <code>public.admins</code>.<br/>
+      No SDK / CDN — pure <code>fetch()</code> against Supabase REST + Auth APIs.
     </p>
   </details>
 </div>
@@ -180,82 +173,118 @@
 <div id="toast" class="toast hidden"></div>
 
 <script>
+// ---- no-SDK client (pure fetch) ----
 const URL = "https://fuptnjprvcmzpmqrrntz.supabase.co";
-const KEY = "sb_publishable_RoumzuVEQPkozYg_vXHe8w__osKmVSp";
-const sb = supabase.createClient(URL, KEY);
+const ANON = "sb_publishable_RoumzuVEQPkozYg_vXHe8w__osKmVSp";
+let token = localStorage.getItem("wk_token") || null;
+let refresh = localStorage.getItem("wk_refresh") || null;
 
 const $ = id => document.getElementById(id);
 let toastTimer = null;
 function toast(msg, ok=true){ const t=$("toast"); t.textContent=msg; t.className="toast "+(ok?"ok":"err");
   clearTimeout(toastTimer); toastTimer=setTimeout(()=>t.className="toast hidden",3000); }
 
-// ---- action log ----
 function log(msg, ok=true){
-  const box = $("logs");
-  if(!box) return;
+  const box = $("logs"); if(!box) return;
   const line = document.createElement("div");
   line.style.color = ok ? "var(--muted)" : "var(--err)";
   const now = new Date().toLocaleTimeString("en-GB");
-  line.textContent = `[${now}] ${ok ? "✓" : "✗"} ${msg}`;
+  line.textContent = `[${now}] ${ok?"✓":"✗"} ${msg}`;
   box.prepend(line);
   while(box.children.length > 250) box.removeChild(box.lastChild);
-  console.log(`[${now}]`, ok ? "OK" : "ERR", msg);
+  console.log(`[${now}]`, ok?"OK":"ERR", msg);
 }
-function clearLogs(){ const b=$("logs"); if(b) b.innerHTML=""; log("log cleared"); }
-
-// log every button click automatically (proves the click registered)
+function clearLogs(){ $("logs").innerHTML=""; log("log cleared"); }
 document.addEventListener("click", e => {
   const b = e.target.closest("button");
-  if(b){ log("clicked → " + (b.innerText.trim() || b.id)); }
+  if(b) log("clicked → " + (b.innerText.trim() || b.id));
 });
 
-function show(el){ el.classList.remove("hidden"); }
-function hide(el){ el.classList.add("hidden"); }
+function restHeaders(){ return { "apikey": ANON, "Content-Type":"application/json", ...(token?{"Authorization":"Bearer "+token}:{}) }; }
+
+async function rest(path, method="GET", body){
+  let res = await fetch(URL+"/rest/v1"+path, {
+    method, headers: restHeaders(), body: body!==undefined ? JSON.stringify(body) : undefined
+  });
+  if(res.status === 401 && refresh){
+    log("token expired — refreshing…");
+    const r = await fetch(URL+"/auth/v1/token?grant_type=refresh_token",
+      { method:"POST", headers:{"apikey":ANON,"Content-Type":"application/json"},
+        body: JSON.stringify({refresh_token: refresh}) });
+    if(r.ok){
+      const j = await r.json(); token=j.access_token; refresh=j.refresh_token;
+      localStorage.setItem("wk_token",token); localStorage.setItem("wk_refresh",refresh);
+      res = await fetch(URL+"/rest/v1"+path, { method, headers:restHeaders(),
+        body: body!==undefined ? JSON.stringify(body) : undefined });
+    } else { clearSession(); }
+  }
+  const text = await res.text();
+  let data = null; try{ data = text ? JSON.parse(text) : null; }catch(e){}
+  return { ok: res.ok, status: res.status, data };
+}
+
+async function authFetch(path, method, body){
+  const res = await fetch(URL+"/auth/v1"+path,
+    { method, headers:{"apikey":ANON,"Content-Type":"application/json"}, body: JSON.stringify(body||{}) });
+  const text = await res.text();
+  let data = null; try{ data = text ? JSON.parse(text) : null; }catch(e){}
+  return { ok: res.ok, status: res.status, data };
+}
+
+function saveSession(j){ token=j.access_token; refresh=j.refresh_token;
+  if(token) localStorage.setItem("wk_token", token);
+  if(refresh) localStorage.setItem("wk_refresh", refresh); }
+function clearSession(){ token=null; refresh=null;
+  localStorage.removeItem("wk_token"); localStorage.removeItem("wk_refresh"); }
 
 // ---------- auth ----------
 async function refreshSession(){
-  const { data:{ user }, error } = await sb.auth.getUser();
-  if(error || !user){
-    log("no session — showing login", false);
-    hide($("appView")); show($("authView")); return false;
-  }
-  show($("appView")); hide($("authView")); $("who").textContent = user.email;
+  if(!token){ hide($("appView")); show($("authView")); return; }
+  const { ok, data } = await authFetch("/user","GET");
+  if(!ok){ log("session invalid — log in again", false); clearSession(); hide($("appView")); show($("authView")); return; }
+  const user = data; $("who").textContent = user.email;
+  show($("appView")); hide($("authView"));
   log("session restored: " + user.email);
-  const { data:admin, error:rpcErr } = await sb.rpc("is_admin");
-  const ok = !rpcErr && admin===true;
-  log("is_admin() = " + admin + (rpcErr ? " (err: "+rpcErr.message+")" : ""));
-  $("roleBadge").textContent = ok ? "ADMIN" : "NOT ADMIN";
-  $("roleBadge").className = "chip " + (ok?"on":"off");
-  if(ok){ hide($("notAdminView")); show($("adminView")); await loadData(); }
+  const r = await rest("/rpc/is_admin", "POST", {});
+  const admin = r.data === true;
+  log("is_admin() = " + admin + (r.ok ? "" : " (err: " + (r.data?.message||r.status) + ")"));
+  $("roleBadge").textContent = admin ? "ADMIN" : "NOT ADMIN";
+  $("roleBadge").className = "chip " + (admin?"on":"off");
+  if(admin){ hide($("notAdminView")); show($("adminView")); await loadData(); }
   else { show($("notAdminView")); hide($("adminView")); }
-  return true;
 }
 
 $("btnLogin").onclick = async () => {
   const email = $("email").value.trim();
   log("signInWithPassword → " + email);
-  const { data, error } = await sb.auth.signInWithPassword({ email, password:$("pass").value });
-  if(error){ $("authMsg").textContent = error.message; log("login failed: " + error.message, false); return; }
-  log("login OK (uid " + (data.user?.id||"?").slice(0,8) + "…)");
+  const r = await authFetch("/token?grant_type=password", "POST", { email, password: $("pass").value });
+  if(!r.ok){ $("authMsg").textContent = r.data?.msg || r.data?.message || "login failed";
+    log("login failed: " + (r.data?.msg||r.data?.message||r.status), false); return; }
+  saveSession(r.data);
+  log("login OK");
   $("authMsg").textContent=""; $("pass").value=""; await refreshSession();
 };
 $("btnSignup").onclick = async () => {
   const email = $("email").value.trim();
   log("signUp → " + email);
-  const { data, error } = await sb.auth.signUp({ email, password:$("pass").value });
-  if(error){ $("authMsg").textContent = error.message; log("signup failed: " + error.message, false); return; }
-  log("signup OK" + (data.session ? " (auto-confirmed, session ready)" : " (email verification pending)"));
-  $("authMsg").textContent = "Signed up — if your email is in the allow-list you're admin now.";
+  const r = await authFetch("/signup", "POST", { email, password: $("pass").value });
+  if(!r.ok){ $("authMsg").textContent = r.data?.msg || r.data?.message || "signup failed";
+    log("signup failed: " + (r.data?.msg||r.data?.message||r.status), false); return; }
+  if(r.data && r.data.access_token){ saveSession(r.data); log("signup OK (auto-confirm, session ready)"); }
+  else log("signup OK (email verification may be required)");
+  $("authMsg").textContent = "Signed up — if this email is in the allow-list you're admin now.";
+  await refreshSession();
 };
-$("btnLogout").onclick = async () => { await sb.auth.signOut(); log("signed out"); location.reload(); };
+$("btnLogout").onclick = async () => { await authFetch("/logout","POST"); clearSession(); log("signed out"); location.reload(); };
 
 // ---------- data ----------
 async function loadData(){
-  const { data, error } = await sb.from("wifi_passwords").select("*").order("ssid", {ascending:true});
-  if(error){ log("load networks failed: " + error.message, false); toast("load failed: "+error.message, false); return; }
-  log("loaded " + data.length + " network(s)");
+  const { ok, data, status } = await rest("/wifi_passwords?select=*&order=ssid.asc");
+  if(!ok){ log("load networks failed: " + (data?.message||status), false); toast("load failed", false); return; }
+  const rows = data || [];
+  log("loaded " + rows.length + " network(s)");
   let active=0, hidden=0;
-  $("rows").innerHTML = data.map(r => {
+  $("rows").innerHTML = rows.map(r => {
     if(r.active) active++; else hidden++;
     const upd = (r.updated_at||"").slice(0,10);
     return `<tr>
@@ -270,27 +299,26 @@ async function loadData(){
         <button class="small ghost" onclick="del('${r.id}')">✕</button>
       </td></tr>`;
   }).join("");
-  $("statTotal").textContent = data.length;
+  $("statTotal").textContent = rows.length;
   $("statActive").textContent = active;
   $("statInactive").textContent = hidden;
 
-  const { data:admins, error:aErr } = await sb.from("admins").select("*").order("email");
-  if(aErr){ log("load admins failed: " + aErr.message, false); }
+  const a = await rest("/admins?select=*&order=email");
+  if(!a.ok) log("load admins failed: " + (a.data?.message||a.status), false);
   else {
-    log("admins: " + (admins||[]).map(a=>a.email).join(", "));
-    $("adminList").innerHTML = (admins||[]).map(a =>
+    const admins = a.data || [];
+    log("admins: " + admins.map(x=>x.email).join(", "));
+    $("adminList").innerHTML = admins.map(aa =>
       `<li class="row" style="justify-content:space-between;padding:6px 0;border-bottom:1px solid var(--line)">
-        <span class="mono">${esc(a.email)}</span>
-        <button class="small danger" onclick="delAdmin('${esc(a.email)}')">remove</button></li>`).join("");
+        <span class="mono">${esc(aa.email)}</span>
+        <button class="small danger" onclick="delAdmin('${esc(aa.email)}')">remove</button></li>`).join("");
   }
 }
 
 async function addRow(ssid,bssid,password,security,note,active){
-  log(`insert wifi_passwords → ssid="${ssid}", bssid="${bssid||""}", sec="${security}", active=${active}`);
-  const { error } = await sb.from("wifi_passwords").insert({
-    ssid, bssid: bssid||null, password, security, note: note||null, active
-  });
-  if(error){ log("add failed: " + error.message, false); toast("add failed: "+error.message, false); }
+  log(`insert wifi_passwords → ssid="${ssid}", sec="${security}", active=${active}`);
+  const r = await rest("/wifi_passwords", "POST", { ssid, bssid: bssid||null, password, security, note: note||null, active });
+  if(!r.ok){ log("add failed: " + (r.data?.message||r.status), false); toast("add failed: "+(r.data?.message||r.status), false); }
   else { log("added ✓ — ssid=" + ssid); toast("Added ✓"); clearForm(); await loadData(); }
 }
 
@@ -302,28 +330,27 @@ $("btnAdd").onclick = () => {
 
 $("btnBulk").onclick = async () => {
   const lines = $("bulk").value.split("\n").map(l=>l.trim()).filter(Boolean);
-  const rows = lines.map(l => {
-    const p = l.split(",").map(x=>x.trim());
+  const rows = lines.map(l => { const p = l.split(",").map(x=>x.trim());
     return { ssid:p[0], bssid:p[1]||null, password:p[2]||"", security:p[3]||"WPA2", note:null, active:true };
   }).filter(r => r.ssid && r.password);
   log(`bulk import → ${lines.length} line(s) → ${rows.length} valid row(s)`);
   if(!rows.length){ log("bulk: no valid rows", false); toast("No valid rows", false); return; }
-  const { error } = await sb.from("wifi_passwords").insert(rows);
-  if(error){ log("bulk failed: " + error.message, false); toast("import failed: "+error.message, false); }
+  const r = await rest("/wifi_passwords", "POST", rows);
+  if(!r.ok){ log("bulk failed: " + (r.data?.message||r.status), false); toast("import failed", false); }
   else { log(`bulk imported ${rows.length} ✓`); toast(`Imported ${rows.length} ✓`); $("bulk").value=""; await loadData(); }
 };
 
 window.toggle = async (id, active) => {
-  log(`update wifi_passwords → active=${active} (id ${id.slice(0,8)}…)`);
-  const { error } = await sb.from("wifi_passwords").update({ active }).eq("id", id);
-  if(error){ log("toggle failed: " + error.message, false); toast("update failed: "+error.message, false); }
+  log(`update active=${active} (id ${id.slice(0,8)}…)`);
+  const r = await rest(`/wifi_passwords?id=eq.${id}`, "PATCH", { active });
+  if(!r.ok) { log("toggle failed: " + (r.data?.message||r.status), false); toast("update failed", false); }
   else { log("toggled ✓"); await loadData(); }
 };
 window.del = async id => {
   if(!confirm("Delete this network?")){ log("delete cancelled"); return; }
-  log(`delete wifi_passwords → id ${id.slice(0,8)}…`);
-  const { error } = await sb.from("wifi_passwords").delete().eq("id", id);
-  if(error){ log("delete failed: " + error.message, false); toast("delete failed: "+error.message, false); }
+  log(`delete (id ${id.slice(0,8)}…)`);
+  const r = await rest(`/wifi_passwords?id=eq.${id}`, "DELETE");
+  if(!r.ok){ log("delete failed: " + (r.data?.message||r.status), false); toast("delete failed", false); }
   else { log("deleted ✓"); toast("Deleted"); await loadData(); }
 };
 
@@ -331,15 +358,15 @@ $("btnAddAdmin").onclick = async () => {
   const email = $("admEmail").value.trim();
   if(!email){ log("add admin skipped: empty email", false); return; }
   log(`insert admins → ${email}`);
-  const { error } = await sb.from("admins").insert({ email });
-  if(error){ log("add admin failed: " + error.message, false); toast("add admin failed: "+error.message, false); }
+  const r = await rest("/admins", "POST", { email });
+  if(!r.ok){ log("add admin failed: " + (r.data?.message||r.status), false); toast("add admin failed", false); }
   else { log("admin added ✓ — " + email); toast("Admin added ✓"); $("admEmail").value=""; await loadData(); }
 };
 window.delAdmin = async email => {
   if(!confirm("Remove admin "+email+"?")){ log("remove admin cancelled"); return; }
   log(`delete admins → ${email}`);
-  const { error } = await sb.from("admins").delete().eq("email", email);
-  if(error){ log("remove admin failed: " + error.message, false); toast("remove failed: "+error.message, false); }
+  const r = await rest(`/admins?email=eq.${encodeURIComponent(email)}`, "DELETE");
+  if(!r.ok){ log("remove admin failed: " + (r.data?.message||r.status), false); toast("remove failed", false); }
   else { log("admin removed ✓ — " + email); await loadData(); }
 };
 
@@ -347,9 +374,8 @@ function esc(s){ return String(s??"").replace(/[&<>"]/g, c => ({"&":"&amp;","<":
 function clearForm(){ ["inSsid","inBssid","inPass","inNote"].forEach(id=>$(id).value=""); }
 
 // ---------- boot ----------
-log("panel loaded — connecting to " + URL);
-refreshSession();
-sb.auth.onAuthStateChange((event) => { log("auth state: " + event); refreshSession(); });
+log("panel loaded — Supabase " + URL + " (pure fetch, no CDN)");
+if(token){ refreshSession(); } else { hide($("appView")); show($("authView")); log("no session — log in or sign up"); }
 </script>
 </body>
 </html>
