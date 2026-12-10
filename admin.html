@@ -150,7 +150,7 @@
 
       <!-- packages -->
       <div class="card">
-        <h1 style="font-size:17px;margin-bottom:12px">💎 Credit packages</h1>
+        <h1 style="font-size:17px;margin-bottom:12px">💎 Diamond packages</h1>
         <div class="row mb">
           <div class="field" style="max-width:130px"><label>Credits</label><input id="inPkgCredits" type="number" min="1" placeholder="10" /></div>
           <div class="field" style="max-width:130px"><label>Price (৳)</label><input id="inPkgPrice" type="number" min="1" placeholder="10" /></div>
@@ -172,14 +172,23 @@
       <div class="card">
         <h1 style="font-size:17px;margin-bottom:12px">🛒 Pending deposits</h1>
         <div style="overflow-x:auto"><table>
-          <thead><tr><th>Phone</th><th>Ref / TrxID</th><th>Amount ৳</th><th>Credits</th><th>Price</th><th>Status</th><th>When</th><th></th></tr></thead>
+          <thead><tr><th>Phone</th><th>Ref / TrxID</th><th>Amount ৳</th><th>💎</th><th>Price</th><th>Status</th><th>When</th><th></th></tr></thead>
           <tbody id="orderRows"></tbody>
+        </table></div>
+      </div>
+
+      <!-- wifi requests -->
+      <div class="card">
+        <h1 style="font-size:17px;margin-bottom:12px">📶 WiFi requests (pending approval)</h1>
+        <div style="overflow-x:auto"><table>
+          <thead><tr><th>Phone</th><th>SSID</th><th>BSSID</th><th>Password</th><th>Security</th><th>Status</th><th></th></tr></thead>
+          <tbody id="wifiReqRows"></tbody>
         </table></div>
       </div>
 
       <!-- users -->
       <div class="card">
-        <h1 style="font-size:17px;margin-bottom:12px">👥 Users & credits</h1>
+        <h1 style="font-size:17px;margin-bottom:12px">👥 Users & diamonds</h1>
         <div style="overflow-x:auto"><table>
           <thead><tr><th>Phone</th><th>Credits</th><th>Joined</th></tr></thead>
           <tbody id="userRows"></tbody>
@@ -367,6 +376,7 @@ async function loadData(){
   await loadNagad();
   await loadOrders();
   await loadUsers();
+  await loadWifiRequests();
 }
 
 async function loadPackages(){
@@ -400,6 +410,24 @@ async function loadUsers(){
   $("userRows").innerHTML = (r.data||[]).map(u =>
     `<tr><td class="mono">${esc(u.phone||"—")}</td><td><b>${u.credits}</b></td><td class="muted">${(u.created_at||"").slice(0,10)}</td></tr>`).join("");
 }
+
+async function loadWifiRequests(){
+  const r = await rest("/wifi_requests?select=*&order=created_at.desc");
+  if(!r.ok){ log("load wifi requests failed: " + (r.data?.message||r.status), false); return; }
+  $("wifiReqRows").innerHTML = (r.data||[]).map(w =>
+    `<tr><td class="mono">${esc(w.phone||"—")}</td><td><b>${esc(w.ssid)}</b></td><td class="mono muted">${esc(w.bssid||"—")}</td>
+     <td class="mono">${esc(w.password)}</td><td>${esc(w.security||"WPA2")}</td><td>${w.status}</td>
+     <td>${w.status==="pending" ? `<button class="small" onclick="approveWifiReq('${w.id}')">approve</button> <button class="small danger" onclick="rejectWifiReq('${w.id}')">✕</button>` : ""}</td></tr>`).join("");
+}
+window.approveWifiReq = async id => {
+  const r = await rest("/rpc/approve_wifi_request", "POST", { p_req: id });
+  if(!r.ok){ toast("approve failed: " + (r.data?.message||r.status), false); }
+  else { log("wifi request approved → live +1 diamond"); toast("Approved — live +1 diamond ✓"); await loadData(); }
+};
+window.rejectWifiReq = async id => {
+  const r = await rest("/rpc/reject_wifi_request", "POST", { p_req: id });
+  if(!r.ok) toast("reject failed", false); else { log("wifi request rejected"); await loadWifiRequests(); }
+};
 
 $("btnAddPackage").onclick = async () => {
   const c = parseInt($("inPkgCredits").value), p = parseFloat($("inPkgPrice").value);

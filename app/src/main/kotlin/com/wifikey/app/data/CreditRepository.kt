@@ -37,6 +37,24 @@ data class Pkg(
     val active: Boolean = true,
 )
 
+@Serializable
+data class Order(
+    val id: String = "",
+    val credits: Int = 0,
+    val price: Double = 0.0,
+    val status: String = "pending",
+    @SerialName("created_at") val createdAt: String = "",
+)
+
+@Serializable
+data class WifiRequest(
+    val id: String = "",
+    val ssid: String = "",
+    val bssid: String? = null,
+    val status: String = "pending",
+    @SerialName("created_at") val createdAt: String = "",
+)
+
 data class ClaimResult(val success: Boolean, val credits: Int = 0, val message: String = "")
 
 @Serializable
@@ -106,6 +124,33 @@ class CreditRepository(context: Context, private val auth: AuthRepository) {
             .put("p_amount", amount)
             .toString()
         val body = rpc("/rpc/submit_order", token, payload)
+        return parseClaim(body)
+    }
+
+    suspend fun orders(): List<Order> {
+        val token = auth.currentSession()?.accessToken ?: return emptyList()
+        val body = rest("/orders?select=id,credits,price,status,created_at&order=created_at.desc", token, "GET")
+            ?: return emptyList()
+        return try { json.decodeFromString<List<Order>>(body) } catch (e: Exception) { emptyList() }
+    }
+
+    suspend fun wifiRequests(): List<WifiRequest> {
+        val token = auth.currentSession()?.accessToken ?: return emptyList()
+        val body = rest("/wifi_requests?select=id,ssid,bssid,status,created_at&order=created_at.desc", token, "GET")
+            ?: return emptyList()
+        return try { json.decodeFromString<List<WifiRequest>>(body) } catch (e: Exception) { emptyList() }
+    }
+
+    suspend fun submitWifi(ssid: String, bssid: String, password: String, security: String): ClaimResult {
+        val token = auth.currentSession()?.accessToken
+            ?: return ClaimResult(false, message = "not signed in")
+        val payload = JSONObject()
+            .put("p_ssid", ssid)
+            .put("p_bssid", bssid)
+            .put("p_password", password)
+            .put("p_security", security)
+            .toString()
+        val body = rpc("/rpc/submit_wifi_request", token, payload)
         return parseClaim(body)
     }
 

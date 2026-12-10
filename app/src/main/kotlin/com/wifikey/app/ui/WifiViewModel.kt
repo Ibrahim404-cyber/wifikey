@@ -8,10 +8,12 @@ import com.wifikey.app.data.AuthRepository
 import com.wifikey.app.data.AuthResult
 import com.wifikey.app.data.ClaimResult
 import com.wifikey.app.data.CreditRepository
+import com.wifikey.app.data.Order
 import com.wifikey.app.data.Pkg
 import com.wifikey.app.data.Profile
 import com.wifikey.app.data.WifiPassword
 import com.wifikey.app.data.WifiRepository
+import com.wifikey.app.data.WifiRequest
 import com.wifikey.app.wifi.WifiScanner
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -59,6 +61,11 @@ data class CreditUi(
     val busy: Boolean = false,
     val claimMsg: String? = null,
     val buyMsg: String? = null,
+    val pendingOpen: Boolean = false,
+    val addWifiOpen: Boolean = false,
+    val orders: List<Order> = emptyList(),
+    val wifiRequests: List<WifiRequest> = emptyList(),
+    val wifiMsg: String? = null,
 )
 
 class WifiViewModel(app: Application) : AndroidViewModel(app) {
@@ -224,7 +231,43 @@ class WifiViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             _credit.update { it.copy(busy = true, buyMsg = null) }
             val r = creditRepo.buy(id, reference, amount)
-            _credit.update { it.copy(busy = false, buyMsg = r.message) }
+            if (r.success) {
+                val ords = creditRepo.orders()
+                _credit.update {
+                    it.copy(busy = false, buyMsg = r.message, depositOpen = false, pendingOpen = true, orders = ords)
+                }
+            } else {
+                _credit.update { it.copy(busy = false, buyMsg = r.message) }
+            }
+        }
+    }
+
+    fun openPending() {
+        viewModelScope.launch {
+            _credit.update { it.copy(menuOpen = false, pendingOpen = true) }
+            val ords = creditRepo.orders()
+            val reqs = creditRepo.wifiRequests()
+            _credit.update { it.copy(orders = ords, wifiRequests = reqs) }
+        }
+    }
+
+    fun closePending() = _credit.update { it.copy(pendingOpen = false) }
+
+    fun openAddWifi() = _credit.update { it.copy(menuOpen = false, addWifiOpen = true, wifiMsg = null) }
+    fun closeAddWifi() = _credit.update { it.copy(addWifiOpen = false) }
+
+    fun submitWifi(ssid: String, bssid: String, password: String, security: String) {
+        viewModelScope.launch {
+            _credit.update { it.copy(busy = true, wifiMsg = null) }
+            val r = creditRepo.submitWifi(ssid, bssid, password, security)
+            if (r.success) {
+                val reqs = creditRepo.wifiRequests()
+                _credit.update {
+                    it.copy(busy = false, wifiMsg = r.message, addWifiOpen = false, pendingOpen = true, wifiRequests = reqs)
+                }
+            } else {
+                _credit.update { it.copy(busy = false, wifiMsg = r.message) }
+            }
         }
     }
 
