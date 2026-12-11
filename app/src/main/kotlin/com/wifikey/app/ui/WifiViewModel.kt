@@ -40,13 +40,6 @@ enum class NetworkFilter {
     OPEN,
 }
 
-data class ParsedWifiCredential(
-    val ssid: String,
-    val bssid: String = "",
-    val password: String,
-    val security: String = "WPA2",
-)
-
 data class NetworkUi(
     val ssid: String,
     val bssid: String,
@@ -69,7 +62,6 @@ data class UiState(
     val noBalance: Boolean = false,
     val activeTab: MainTab = MainTab.SCANNER,
     val filter: NetworkFilter = NetworkFilter.ALL,
-    val ocrOpen: Boolean = false,
     val hideAppOpen: Boolean = false,
     val hiddenSsids: Set<String> = emptySet(),
     val hiddenApps: Set<String> = emptySet(),
@@ -179,9 +171,6 @@ class WifiViewModel(app: Application) : AndroidViewModel(app) {
     fun selectFilter(filter: NetworkFilter) {
         _state.update { it.copy(filter = filter) }
     }
-
-    fun openOcr() = _state.update { it.copy(ocrOpen = true) }
-    fun closeOcr() = _state.update { it.copy(ocrOpen = false) }
 
     fun openHideApps() = _state.update { it.copy(hideAppOpen = true) }
     fun closeHideApps() = _state.update { it.copy(hideAppOpen = false) }
@@ -489,7 +478,7 @@ class WifiViewModel(app: Application) : AndroidViewModel(app) {
                 _credit.update {
                     it.copy(busy = false, wifiMsg = r.message, wifiRequests = reqs, pendingOpen = true)
                 }
-                _state.update { it.copy(selected = null, ocrOpen = false) }
+                _state.update { it.copy(selected = null) }
             } else {
                 _credit.update { it.copy(busy = false, wifiMsg = r.message) }
             }
@@ -507,83 +496,6 @@ class WifiViewModel(app: Application) : AndroidViewModel(app) {
             val r = creditRepo.submitReport(_credit.value.reportSsid, reason)
             _credit.update { it.copy(busy = false, reportMsg = r.message, reportOpen = false) }
         }
-    }
-
-    /**
-     * Parses OCR router sticker text, WIFI:S:...;T:WPA;P:...;; QR strings, or CSV/colon lines.
-     */
-    fun parseOcrCredentials(rawText: String): List<ParsedWifiCredential> {
-        val text = rawText.trim()
-        if (text.isEmpty()) return emptyList()
-        val results = mutableListOf<ParsedWifiCredential>()
-
-        // 1) Standard ZXing WIFI:S:MySSID;T:WPA;P:MyPass;B:AA:BB...;;
-        val qrRegex = Regex("""WIFI:(?:[^;]*;)*?S:([^;]+);(?:[^;]*;)*?P:([^;]*);""", RegexOption.IGNORE_CASE)
-        qrRegex.findAll(text).forEach { m ->
-            val ssid = m.groupValues[1].trim()
-            val pass = m.groupValues[2].trim()
-            val secMatch = Regex("""T:([^;]+);""", RegexOption.IGNORE_CASE).find(m.value)
-            val bssidMatch = Regex("""B:([0-9A-Fa-f:]{17});""").find(m.value)
-            if (ssid.isNotEmpty() && pass.isNotEmpty()) {
-                results.add(
-                    ParsedWifiCredential(
-                        ssid = ssid,
-                        bssid = bssidMatch?.groupValues?.get(1).orEmpty(),
-                        password = pass,
-                        security = secMatch?.groupValues?.get(1)?.uppercase() ?: "WPA2",
-                    )
-                )
-            }
-        }
-        if (results.isNotEmpty()) return results
-
-        // 2) Router label key-value lines (SSID / Network Name + Password / Key / WPA Key)
-        val ssidLabel = Regex("""(?:SSID|Network\s*Name|Wi-?Fi\s*Name)\s*[:=-]\s*([^\r\n]+)""", RegexOption.IGNORE_CASE).find(text)
-        val passLabel = Regex("""(?:Password|Passphrase|WPA2?\s*Key|Wireless\s*Key|Security\s*Key|Key)\s*[:=-]\s*([^\r\n]+)""", RegexOption.IGNORE_CASE).find(text)
-        val macLabel = Regex("""([0-9A-Fa-f]{2}(?::[0-9A-Fa-f]{2}){5})""").find(text)
-        if (ssidLabel != null && passLabel != null) {
-            results.add(
-                ParsedWifiCredential(
-                    ssid = ssidLabel.groupValues[1].trim(),
-                    bssid = macLabel?.groupValues?.get(1).orEmpty(),
-                    password = passLabel.groupValues[1].trim(),
-                    security = "WPA2",
-                )
-            )
-            return results
-        }
-
-        // 3) Line-by-line CSV or SSID:Password format
-        text.lines().map { it.trim() }.filter { it.isNotEmpty() }.forEach { line ->
-            val parts = if (',' in line) line.split(',').map { it.trim() }
-            else if ('|' in line) line.split('|').map { it.trim() }
-            else if (':' in line && !line.matches(Regex(""".*[0-9A-Fa-f]{2}(:[0-9A-Fa-f]{2}){5}.*"""))) {
-                line.split(':', limit = 2).map { it.trim() }
-            } else emptyList()
-
-            when {
-                parts.size >= 3 && parts[1].matches(Regex("""[0-9A-Fa-f]{2}(:[0-9A-Fa-f]{2}){5}""")) -> {
-                    results.add(
-                        ParsedWifiCredential(
-                            ssid = parts[0],
-                            bssid = parts[1],
-                            password = parts[2],
-                            security = parts.getOrNull(3)?.ifBlank { "WPA2" } ?: "WPA2",
-                        )
-                    )
-                }
-                parts.size >= 2 && parts[0].isNotBlank() && parts[1].isNotBlank() -> {
-                    results.add(
-                        ParsedWifiCredential(
-                            ssid = parts[0],
-                            password = parts[1],
-                            security = parts.getOrNull(2)?.ifBlank { "WPA2" } ?: "WPA2",
-                        )
-                    )
-                }
-            }
-        }
-        return results
     }
 
     private fun buildNetworks(results: List<ScanResult>, known: List<WifiPassword>): List<NetworkUi> {

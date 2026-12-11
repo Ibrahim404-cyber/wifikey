@@ -372,9 +372,6 @@ private fun AuthedGate(vm: WifiViewModel, phone: String) {
     if (state.showPatchDialog) {
         PatchDialog(count = state.patchCount, onUpdate = { vm.applyPatch() }, onLater = { vm.dismissPatch() })
     }
-    if (state.ocrOpen) {
-        OcrImportDialog(vm = vm, onSubmit = { vm.submitWifi(it.ssid, it.bssid, it.password, it.security) }, onClose = { vm.closeOcr() })
-    }
     if (state.hideAppOpen) {
         HideAppsDialog(vm = vm, onClose = { vm.closeHideApps() })
     }
@@ -690,7 +687,7 @@ private fun ScannerTab(
         }
 
         item {
-            // Section header with count + OCR quick action
+            // Section header with count
             Row(
                 modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
                 verticalAlignment = Alignment.CenterVertically,
@@ -718,17 +715,6 @@ private fun ScannerTab(
             items(networks, key = { it.ssid + it.bssid }) { network ->
                 NetworkCard(network = network, onClick = { vm.openNetwork(network) })
             }
-        }
-
-        item {
-            WkSecondaryButton(
-                text = "📷 Import from router sticker / QR",
-                onClick = { vm.openOcr() },
-                modifier = Modifier.fillMaxWidth(),
-                borderColor = WkColors.CyanPrimary.copy(alpha = 0.5f),
-                containerColor = WkColors.CyanContainer.copy(alpha = 0.4f),
-                accentColor = WkColors.CyanBright,
-            )
         }
     }
 }
@@ -1317,8 +1303,6 @@ private fun SettingsTab(vm: WifiViewModel, state: UiState, phone: String) {
         WkGlassCard(modifier = Modifier.fillMaxWidth(), contentPadding = PaddingValues(16.dp)) {
             Text("Tools & help", style = MaterialTheme.typography.titleMedium, color = WkColors.TextPrimary)
             Spacer(Modifier.height(12.dp))
-            SettingRow("📷", "OCR import", "Scan a router sticker or QR code") { vm.openOcr() }
-            HorizontalDivider(color = WkColors.BorderSubtle, modifier = Modifier.padding(vertical = 10.dp))
             SettingRow("💬", "WhatsApp support", "Talk to the maker") { openWhatsApp(context) }
             HorizontalDivider(color = WkColors.BorderSubtle, modifier = Modifier.padding(vertical = 10.dp))
             SettingRow("🛒", "Diamond store", "Buy & claim diamonds") { vm.selectTab(MainTab.STORE) }
@@ -2095,93 +2079,6 @@ private fun PatchDialog(count: Int, onUpdate: () -> Unit, onLater: () -> Unit) {
                 WkSecondaryButton(text = "Later", onClick = onLater, modifier = Modifier.weight(1f))
                 WkPrimaryButton(text = "Update", onClick = onUpdate, modifier = Modifier.weight(1f))
             }
-        }
-    }
-}
-
-/* ============================== OCR import ============================== */
-
-@Composable
-private fun OcrImportDialog(
-    vm: WifiViewModel,
-    onSubmit: (ParsedWifiCredential) -> Unit,
-    onClose: () -> Unit,
-) {
-    val context = LocalContext.current
-    var rawText by remember { mutableStateOf("") }
-    var parsed by remember { mutableStateOf<List<ParsedWifiCredential>>(emptyList()) }
-
-    Dialog(
-        onDismissRequest = onClose,
-        properties = DialogProperties(usePlatformDefaultWidth = false),
-    ) {
-        WkGlassCard(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 14.dp),
-            containerColor = WkColors.SurfaceObsidian.copy(alpha = 0.98f),
-            contentPadding = PaddingValues(20.dp),
-        ) {
-            Text("OCR / QR import", style = MaterialTheme.typography.titleLarge, color = WkColors.TextPrimary)
-            Text(
-                "Paste the router sticker text, or a WIFI: QR string, then tap parse.",
-                fontSize = 12.sp,
-                color = WkColors.TextSecondary,
-            )
-            Spacer(Modifier.height(14.dp))
-
-            WkTextField(
-                value = rawText,
-                onValueChange = { rawText = it },
-                label = "Sticker / QR content",
-                placeholder = "SSID: MyWifi\nWPA Key: mypassword",
-                singleLine = false,
-                monospace = true,
-            )
-            Spacer(Modifier.height(12.dp))
-            WkPrimaryButton(
-                text = "Parse credentials",
-                onClick = {
-                    val result = vm.parseOcrCredentials(rawText)
-                    parsed = result
-                    if (result.isEmpty()) {
-                        Toast.makeText(context, "Could not detect a network — paste SSID + password", Toast.LENGTH_SHORT).show()
-                    }
-                },
-                modifier = Modifier.fillMaxWidth(),
-            )
-
-            if (parsed.isNotEmpty()) {
-                Spacer(Modifier.height(14.dp))
-                HorizontalDivider(color = WkColors.BorderSubtle)
-                Spacer(Modifier.height(14.dp))
-                Text("Detected", style = MaterialTheme.typography.titleMedium, color = WkColors.TextPrimary)
-                Spacer(Modifier.height(8.dp))
-                parsed.forEach { cred ->
-                    WkGlassCard(
-                        modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
-                        containerColor = WkColors.SurfaceElevated.copy(alpha = 0.6f),
-                        contentPadding = PaddingValues(12.dp),
-                    ) {
-                        Text(cred.ssid, fontWeight = FontWeight.Bold, color = WkColors.TextPrimary)
-                        Text(
-                            "${cred.security} · ${if (cred.bssid.isBlank()) "no BSSID" else cred.bssid}",
-                            fontSize = 11.sp,
-                            color = WkColors.TextSecondary,
-                            fontFamily = FontFamily.Monospace,
-                        )
-                        Spacer(Modifier.height(8.dp))
-                        WkPrimaryButton(
-                            text = "Share this network (+1 💎)",
-                            onClick = { onSubmit(cred) },
-                            height = 38.dp,
-                        )
-                    }
-                }
-            }
-
-            Spacer(Modifier.height(14.dp))
-            WkSecondaryButton(text = "Close", onClick = onClose, modifier = Modifier.fillMaxWidth())
         }
     }
 }

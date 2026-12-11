@@ -86,7 +86,7 @@ class CreditRepository(context: Context, private val auth: AuthRepository) {
     }
 
     suspend fun refreshProfile(): Profile? {
-        val token = auth.currentSession()?.accessToken ?: return cachedProfile()
+        val token = auth.freshAccessToken() ?: return cachedProfile()
         val body = rest("/profiles?select=credits,phone,last_claim", token, "GET") ?: return cachedProfile()
         val list = try { json.decodeFromString<List<Profile>>(body) } catch (e: Exception) { emptyList() }
         val prof = list.firstOrNull() ?: return cachedProfile()
@@ -95,26 +95,26 @@ class CreditRepository(context: Context, private val auth: AuthRepository) {
     }
 
     suspend fun setPhone(phone: String) {
-        val token = auth.currentSession()?.accessToken ?: return
+        val token = auth.freshAccessToken() ?: return
         rpc("/rpc/set_my_phone", token, JSONObject().put("p_phone", phone).toString())
     }
 
     suspend fun claimDaily(): ClaimResult {
-        val token = auth.currentSession()?.accessToken
+        val token = auth.freshAccessToken()
             ?: return ClaimResult(false, message = "not signed in")
         val body = rpc("/rpc/claim_daily_credit", token, JSONObject().toString())
         return parseClaim(body)
     }
 
     suspend fun packages(): List<Pkg> {
-        val token = auth.currentSession()?.accessToken ?: return emptyList()
+        val token = auth.freshAccessToken() ?: return emptyList()
         val body = rest("/packages?select=id,credits,price,active&active=eq.true&order=price.asc", token, "GET")
             ?: return emptyList()
         return try { json.decodeFromString<List<Pkg>>(body) } catch (e: Exception) { emptyList() }
     }
 
     suspend fun nagadNumber(): String {
-        val token = auth.currentSession()?.accessToken ?: return "+8801XXXXXXXXX"
+        val token = auth.freshAccessToken() ?: return "+8801XXXXXXXXX"
         val body = rest("/settings?select=value&key=eq.nagad_number", token, "GET") ?: return "+8801XXXXXXXXX"
         return try {
             json.decodeFromString<List<JsonSettings>>(body).firstOrNull()?.value ?: "+8801XXXXXXXXX"
@@ -124,7 +124,7 @@ class CreditRepository(context: Context, private val auth: AuthRepository) {
     }
 
     suspend fun buy(packageId: String, reference: String, amount: Double): ClaimResult {
-        val token = auth.currentSession()?.accessToken
+        val token = auth.freshAccessToken()
             ?: return ClaimResult(false, message = "not signed in")
         val payload = JSONObject()
             .put("p_package", packageId)
@@ -136,21 +136,21 @@ class CreditRepository(context: Context, private val auth: AuthRepository) {
     }
 
     suspend fun orders(): List<Order> {
-        val token = auth.currentSession()?.accessToken ?: return emptyList()
+        val token = auth.freshAccessToken() ?: return emptyList()
         val body = rest("/orders?select=id,credits,price,status,reference,amount_sent,created_at&order=created_at.desc", token, "GET")
             ?: return emptyList()
         return try { json.decodeFromString<List<Order>>(body) } catch (e: Exception) { emptyList() }
     }
 
     suspend fun wifiRequests(): List<WifiRequest> {
-        val token = auth.currentSession()?.accessToken ?: return emptyList()
+        val token = auth.freshAccessToken() ?: return emptyList()
         val body = rest("/wifi_requests?select=id,ssid,bssid,security,status,created_at&order=created_at.desc", token, "GET")
             ?: return emptyList()
         return try { json.decodeFromString<List<WifiRequest>>(body) } catch (e: Exception) { emptyList() }
     }
 
     suspend fun submitWifi(ssid: String, bssid: String, password: String, security: String): ClaimResult {
-        val token = auth.currentSession()?.accessToken
+        val token = auth.freshAccessToken()
             ?: return ClaimResult(false, message = "not signed in")
         val payload = JSONObject()
             .put("p_ssid", ssid)
@@ -163,14 +163,14 @@ class CreditRepository(context: Context, private val auth: AuthRepository) {
     }
 
     suspend fun spendUnlock(): ClaimResult {
-        val token = auth.currentSession()?.accessToken
+        val token = auth.freshAccessToken()
             ?: return ClaimResult(false, message = "not signed in")
         val body = rpc("/rpc/spend_unlock", token, JSONObject().toString())
         return parseClaim(body)
     }
 
     suspend fun submitReport(ssid: String, reason: String): ClaimResult {
-        val token = auth.currentSession()?.accessToken
+        val token = auth.freshAccessToken()
             ?: return ClaimResult(false, message = "not signed in")
         val payload = JSONObject().put("p_ssid", ssid).put("p_reason", reason).toString()
         val body = rpc("/rpc/submit_report", token, payload)
