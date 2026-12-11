@@ -1310,7 +1310,7 @@ private fun SettingsTab(vm: WifiViewModel, state: UiState, phone: String) {
         }
 
         Text(
-            "WiFi Key v2.3.0 · Obsidian Precision UI",
+            "WiFi Key v2.3.1 · Obsidian Precision UI",
             color = WkColors.TextMuted,
             fontSize = 11.sp,
             textAlign = TextAlign.Center,
@@ -1797,8 +1797,7 @@ private fun ManualDepositDialog(vm: WifiViewModel, pkg: Pkg, credit: CreditUi, o
     val context = LocalContext.current
     val clipboard = LocalClipboardManager.current
     var method by remember { mutableStateOf("Nagad") }
-    var sender by remember { mutableStateOf("") }
-    var trxId by remember { mutableStateOf("") }
+    var ref by remember { mutableStateOf("") }
     var amount by remember(pkg.id) {
         mutableStateOf(if (pkg.price % 1.0 == 0.0) pkg.price.toInt().toString() else pkg.price.toString())
     }
@@ -1810,10 +1809,9 @@ private fun ManualDepositDialog(vm: WifiViewModel, pkg: Pkg, credit: CreditUi, o
     }
     val receiver = selected.second
 
-    val digits = sender.filter(Char::isDigit)
-    val senderValid = digits.length == 11 && digits.startsWith("01")
-    val trxValid = trxId.trim().matches(Regex("[A-Za-z0-9]{6,24}"))
-    val canSubmit = senderValid && trxValid && (amount.toDoubleOrNull() ?: 0.0) > 0.0
+    val refTrimmed = ref.trim()
+    val refValid = refTrimmed.matches(Regex("[A-Za-z0-9]{6,24}")) || refTrimmed.matches(Regex("\\d{2,4}"))
+    val canSubmit = refValid && (amount.toDoubleOrNull() ?: 0.0) > 0.0
 
     Dialog(
         onDismissRequest = onClose,
@@ -1886,12 +1884,15 @@ private fun ManualDepositDialog(vm: WifiViewModel, pkg: Pkg, credit: CreditUi, o
                 onClick = {
                     val text = clipboard.getText()?.text.orEmpty()
                     if (text.isNotBlank()) {
-                        Regex("(?:Trx\\s*ID|Txn\\s*ID|TrxID|TxnID|Transaction\\s*ID|Ref\\s*No|Reference|RRN)\\s*[:\\-#]?\\s*([A-Z0-9]{6,24})", RegexOption.IGNORE_CASE)
-                            .find(text)?.let { trxId = it.groupValues[1].uppercase() }
+                        val trxMatch = Regex("(?:Trx\\s*ID|Txn\\s*ID|TrxID|TxnID|Transaction\\s*ID|Ref\\s*No|Reference|RRN)\\s*[:\\-#]?\\s*([A-Z0-9]{6,24})", RegexOption.IGNORE_CASE)
+                            .find(text)
+                        if (trxMatch != null) {
+                            ref = trxMatch.groupValues[1].uppercase()
+                        } else {
+                            Regex("(?:\\+?88)?(01[3-9]\\d{8})").find(text)?.let { m -> ref = m.groupValues[1].takeLast(2) }
+                        }
                         Regex("(?:Amount\\s*[:\\-]?\\s*(?:Tk|BDT|TK)?|Tk\\.?|BDT)\\s*([0-9][0-9,]*(?:\\.[0-9]{1,2})?)", RegexOption.IGNORE_CASE)
                             .find(text)?.let { amount = it.groupValues[1].replace(",", "") }
-                        Regex("(?:\\+?88)?(01[3-9]\\d{8})").find(text)?.let { sender = it.groupValues[1] }
-                        if (sender.isNotBlank() && !sender.startsWith("01")) sender = ""
                         Toast.makeText(context, "Auto-filled — verify & submit", Toast.LENGTH_SHORT).show()
                     } else {
                         Toast.makeText(context, "Clipboard is empty", Toast.LENGTH_SHORT).show()
@@ -1911,17 +1912,9 @@ private fun ManualDepositDialog(vm: WifiViewModel, pkg: Pkg, credit: CreditUi, o
             )
             Spacer(Modifier.height(12.dp))
             WkTextField(
-                value = sender,
-                onValueChange = { v -> sender = v.filter(Char::isDigit).take(11) },
-                label = "Your sender number",
-                singleLine = true,
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
-            )
-            Spacer(Modifier.height(12.dp))
-            WkTextField(
-                value = trxId,
-                onValueChange = { trxId = it.uppercase() },
-                label = "Transaction ID (TrxID)",
+                value = ref,
+                onValueChange = { ref = it },
+                label = "TrxID / Sender last 2 digits",
                 singleLine = true,
                 monospace = true,
             )
@@ -1929,7 +1922,7 @@ private fun ManualDepositDialog(vm: WifiViewModel, pkg: Pkg, credit: CreditUi, o
             WkPrimaryButton(
                 text = "Submit payment request",
                 onClick = {
-                    vm.buyPackage(pkg.id, trxId.trim(), amount.toDoubleOrNull() ?: 0.0, method)
+                    vm.buyPackage(pkg.id, ref.trim(), amount.toDoubleOrNull() ?: 0.0, method)
                     onClose()
                 },
                 modifier = Modifier.fillMaxWidth(),

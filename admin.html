@@ -494,14 +494,30 @@ async function loadAppUpdate(){
 }
 $("btnFetchRelease").onclick = async () => {
   log("fetching latest GitHub release…");
+  // Stable permalink — always resolves to the newest app-release.apk (no API needed).
+  // GitHub 302-redirects this to the real asset; the app's downloader follows redirects.
+  const stableApk = "https://github.com/Ibrahim404-cyber/wifikey/releases/latest/download/app-release.apk";
+  $("inApkUrl").value = stableApk;
   try {
-    const res = await fetch("https://api.github.com/repos/Ibrahim404-cyber/wifikey/releases/latest");
+    const res = await fetch("https://api.github.com/repos/Ibrahim404-cyber/wifikey/releases/latest", {
+      headers: { "Accept": "application/vnd.github+json" }
+    });
     const j = await res.json();
-    const asset = (j.assets||[])[0];
-    $("inVerName").value = j.tag_name || "";
-    $("inApkUrl").value = asset ? asset.browser_download_url : "";
-    log("latest release: " + (j.tag_name||"") + " → " + ($("inApkUrl").value||"").slice(0, 70));
-  } catch(e){ log("github fetch failed: " + e.message, false); }
+    if (res.ok && j && j.tag_name) {
+      $("inVerName").value = j.tag_name || "";
+      const apk = (j.assets||[]).find(a => a.name && a.name.toLowerCase().endsWith(".apk"));
+      if (apk && apk.browser_download_url) $("inApkUrl").value = apk.browser_download_url;
+      log("latest release: " + j.tag_name + " → " + $("inApkUrl").value.slice(0, 80));
+    } else {
+      // API rate-limited or errored — the stable URL above is already correct for the APK.
+      const reason = (j && j.message) ? j.message : ("HTTP " + res.status);
+      log("GitHub API: " + reason + " — using stable download URL (set version name/code manually)", false);
+      toast("APK link set (stable URL) — set version code manually", true);
+    }
+  } catch(e) {
+    log("github fetch failed: " + e.message + " — using stable download URL (set version name/code manually)", false);
+    toast("APK link set — set version code manually", true);
+  }
 };
 $("btnPushUpdate").onclick = async () => {
   const vc = parseInt($("inVerCode").value);
