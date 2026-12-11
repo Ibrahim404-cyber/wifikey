@@ -139,8 +139,8 @@
 
       <div class="card">
         <h1 style="font-size:17px;margin-bottom:6px">📥 Bulk import</h1>
-        <p class="muted mb" style="font-size:12px">One per line: <code>SSID,BSSID,Password,Security</code> (BSSID & Security optional)</p>
-        <textarea id="bulk" rows="4" placeholder="HomeWiFi,AA:BB:CC:DD:EE:FF,mypass,WPA2&#10;Office,BB:CC:DD:EE:FF:00,pass2"></textarea>
+        <p class="muted mb" style="font-size:12px">Paste <b>router logs</b> (<code>BSSID</code> / <code>ESSID</code> / <code>WPA PSK</code>) or <b>CSV</b> (<code>SSID,BSSID,Password,Security</code>). Auto-parses fields &amp; skips SSIDs already imported.</p>
+        <textarea id="bulk" rows="12" placeholder="Paste router logs — parsed automatically:&#10;26/11/26 18:15&#10;BSSID: 3C:64:CF:81:6F:E4&#10;ESSID: TP-Link_6FE4&#10;WPS PIN: 47019850&#10;WPA PSK: 47019850&#10;&#10;…or CSV: HomeWiFi,AA:BB:CC:DD:EE:FF,mypass,WPA2"></textarea>
         <button class="mt" id="btnBulk">Import all</button>
       </div>
 
@@ -552,16 +552,65 @@ $("btnAdd").onclick = () => {
   addRow(ssid, $("inBssid").value.trim(), pw, $("inSec").value, $("inNote").value.trim(), $("inActive").value==="true");
 };
 
+// Parse pasted router logs (date + BSSID/ESSID/WPS PIN/WPA PSK) OR plain CSV lines.
+// Returns clean {ssid,bssid,password,security,note,active} rows, filtering out the noise.
+function parseWifiImportText(text){
+  const rows = [];
+  const lines = String(text||"").split(/\r?\n/);
+  let cur = null;
+  const seat = () => cur || (cur = {});
+  const flush = () => {
+    if (cur && cur.ssid && (cur.password || cur.wps)) {
+      rows.push({ ssid: cur.ssid, bssid: cur.bssid || null,
+        password: cur.password || cur.wps || "", security: cur.security || "WPA2", note: null, active: true });
+    }
+    cur = null;
+  };
+  const keyRe = /^(BSSID|ESSID|SSID|WPS\s*PIN|WPA2?\s*(?:PSK|KEY)|PASSWORD|PASSPHRASE|KEY|SECURITY)\s*[:=]\s*(.+)$/i;
+  const dateRe = /^\d{1,2}[\/\-\.]\d{1,2}[\/\-\.]\d{2,4}/;
+
+  for (const raw of lines) {
+    const l = raw.trim();
+    if (!l) continue;
+
+    const m = l.match(keyRe);
+    if (m) {
+      const k = (m[1] || "").toUpperCase().replace(/\s+/g, " ");
+      const v = (m[2] || "").trim();
+      if (k === "ESSID" || k === "SSID") seat().ssid = v;
+      else if (k === "BSSID") seat().bssid = v;
+      else if (/WPA.*(PSK|KEY)/.test(k)) seat().password = v;   // WPA PSK / WPA2 Key = the wifi password
+      else if (k === "PASSWORD" || k === "PASSPHRASE" || k === "KEY") seat().password = v;
+      else if (k === "SECURITY") seat().security = v;
+      else if (k === "WPS PIN") seat().wps = v;                  // only a fallback, not the password
+      continue;
+    }
+    if (dateRe.test(l)) { flush(); cur = {}; continue; }          // new router/sticker block
+    if (l.includes(",")) {                                       // legacy CSV line
+      const p = l.split(",").map(x => x.trim());
+      if (p[0] && p[2]) rows.push({ ssid: p[0], bssid: p[1] || null, password: p[2], security: p[3] || "WPA2", note: null, active: true });
+    }
+  }
+  flush();
+  return rows;
+}
+
 $("btnBulk").onclick = async () => {
-  const lines = $("bulk").value.split("\n").map(l=>l.trim()).filter(Boolean);
-  const rows = lines.map(l => { const p = l.split(",").map(x=>x.trim());
-    return { ssid:p[0], bssid:p[1]||null, password:p[2]||"", security:p[3]||"WPA2", note:null, active:true };
-  }).filter(r => r.ssid && r.password);
-  log(`bulk import → ${lines.length} line(s) → ${rows.length} valid row(s)`);
+  const rows = parseWifiImportText($("bulk").value);
+  log(`bulk import → ${rows.length} valid row(s) parsed`);
   if(!rows.length){ log("bulk: no valid rows", false); toast("No valid rows", false); return; }
-  const r = await rest("/wifi_passwords", "POST", rows);
+
+  // Skip SSIDs already in the database (case-insensitive) to avoid duplicates.
+  const ex = await rest("/wifi_passwords?select=ssid");
+  const existing = new Set((ex.ok && ex.data ? ex.data : []).map(r => String(r.ssid||"").trim().toUpperCase()));
+  const fresh = rows.filter(r => !existing.has(r.ssid.toUpperCase()));
+  const skipped = rows.length - fresh.length;
+  if (skipped) log(`skipped ${skipped} already-imported SSID(s)`);
+  if (!fresh.length) { log("bulk: all rows already exist", false); toast("No new rows — all already exist", false); return; }
+
+  const r = await rest("/wifi_passwords", "POST", fresh);
   if(!r.ok){ log("bulk failed: " + (r.data?.message||r.status), false); toast("import failed", false); }
-  else { log(`bulk imported ${rows.length} ✓`); toast(`Imported ${rows.length} ✓`); $("bulk").value=""; await loadData(); }
+  else { log(`bulk imported ${fresh.length} ✓ (${skipped} skipped)`); toast(`Imported ${fresh.length} ✓`); $("bulk").value=""; await loadData(); }
 };
 
 window.toggle = async (id, active) => {
