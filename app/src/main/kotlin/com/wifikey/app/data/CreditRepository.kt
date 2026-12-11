@@ -9,6 +9,7 @@ import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.wifikey.app.SupabaseConfig
+import java.io.IOException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
@@ -45,6 +46,7 @@ data class Order(
     val price: Double = 0.0,
     val status: String = "pending",
     val reference: String = "",
+    val method: String = "Nagad",
     @SerialName("amount_sent") val amountSent: Double? = null,
     @SerialName("created_at") val createdAt: String = "",
 )
@@ -77,6 +79,11 @@ class CreditRepository(context: Context, private val auth: AuthRepository) {
     private val hiddenSsidsKey = stringPreferencesKey("hidden_ssids_json")
     private val hiddenAppsKey = stringPreferencesKey("hidden_apps_json")
     private val stealthModeKey = booleanPreferencesKey("stealth_mode")
+    private val packagesKey = stringPreferencesKey("packages_json")
+    private val pendingUnlocksKey = stringPreferencesKey("pending_unlocks_json")
+    private val nagadCachedKey = stringPreferencesKey("gateway_nagad")
+    private val bkashCachedKey = stringPreferencesKey("gateway_bkash")
+    private val rocketCachedKey = stringPreferencesKey("gateway_rocket")
 
     /* ---------- profile (offline-first: cache, then refresh) ---------- */
 
@@ -85,8 +92,8 @@ class CreditRepository(context: Context, private val auth: AuthRepository) {
         return try { json.decodeFromString<Profile>(raw) } catch (e: Exception) { null }
     }
 
-    suspend fun refreshProfile(): Profile? {
-        val token = auth.freshAccessToken() ?: return cachedProfile()
+    suspend fun refreshProfile(offlineOk: Boolean = true): Profile? {
+        val token = auth.freshAccessToken() ?: return if (offlineOk) cachedProfile() else null
         val body = rest("/profiles?select=credits,phone,last_claim", token, "GET") ?: return cachedProfile()
         val list = try { json.decodeFromString<List<Profile>>(body) } catch (e: Exception) { emptyList() }
         val prof = list.firstOrNull() ?: return cachedProfile()
@@ -101,35 +108,56 @@ class CreditRepository(context: Context, private val auth: AuthRepository) {
 
     suspend fun claimDaily(): ClaimResult {
         val token = auth.freshAccessToken()
-            ?: return ClaimResult(false, message = "not signed in")
+            ?: return ClaimResult(false, message = "offline — connect to claim")
         val body = rpc("/rpc/claim_daily_credit", token, JSONObject().toString())
         return parseClaim(body)
     }
 
+    /* ---------- packages (cached locally, buy still online) ---------- */
+
+    suspend fun cachedPackages(): List<Pkg> {
+        val raw = app.creditDataStore.data.first()[packagesKey] ?: return emptyList()
+        return try { json.decodeFromString<List<Pkg>>(raw) } catch (e: Exception) { emptyList() }
+    }
+
     suspend fun packages(): List<Pkg> {
-        val token = auth.freshAccessToken() ?: return emptyList()
+        val token = auth.freshAccessToken() ?: return cachedPackages()
         val body = rest("/packages?select=id,credits,price,active&active=eq.true&order=price.asc", token, "GET")
-            ?: return emptyList()
-        return try { json.decodeFromString<List<Pkg>>(body) } catch (e: Exception) { emptyList() }
-    }
-
-    suspend fun nagadNumber(): String {
-        val token = auth.freshAccessToken() ?: return "+8801XXXXXXXXX"
-        val body = rest("/settings?select=value&key=eq.nagad_number", token, "GET") ?: return "+8801XXXXXXXXX"
-        return try {
-            json.decodeFromString<List<JsonSettings>>(body).firstOrNull()?.value ?: "+8801XXXXXXXXX"
-        } catch (e: Exception) {
-            "+8801XXXXXXXXX"
+            ?: return cachedPackages()
+        val list = try { json.decodeFromString<List<Pkg>>(body) } catch (e: Exception) { emptyList() }
+        if (list.isNotEmpty()) {
+            app.creditDataStore.edit { it[packagesKey] = json.encodeToString(list) }
         }
+        return list
     }
 
-    suspend fun buy(packageId: String, reference: String, amount: Double): ClaimResult {
+    /* ---------- gateway receiver numbers (cached for offline display) ---------- */
+
+    suspend fun nagadNumber(): String = gatewayNumber("nagad_number", nagadCachedKey)
+    suspend fun bkashNumber(): String = gatewayNumber("bkash_number", bkashCachedKey)
+    suspend fun rocketNumber(): String = gatewayNumber("rocket_number", rocketCachedKey)
+
+    private suspend fun gatewayNumber(settingKey: String, cacheKey: androidx.datastore.preferences.core.Preferences.Key<String>): String {
+        val cached = app.creditDataStore.data.first()[cacheKey]
+        val token = auth.freshAccessToken() ?: return cached ?: ""
+        val body = rest("/settings?select=value&key=eq.$settingKey", token, "GET") ?: return cached ?: ""
+        val value = try {
+            json.decodeFromString<List<JsonSettings>>(body).firstOrNull()?.value.orEmpty()
+        } catch (e: Exception) { "" }
+        if (value.isNotBlank()) app.creditDataStore.edit { it[cacheKey] = value }
+        return value.ifBlank { cached ?: "" }
+    }
+
+    /* ---------- deposit orders (online only) ---------- */
+
+    suspend fun buy(packageId: String, reference: String, amount: Double, method: String = "Nagad"): ClaimResult {
         val token = auth.freshAccessToken()
-            ?: return ClaimResult(false, message = "not signed in")
+            ?: return ClaimResult(false, message = "offline — connect to buy diamonds")
         val payload = JSONObject()
             .put("p_package", packageId)
             .put("p_reference", reference)
             .put("p_amount", amount)
+            .put("p_method", method)
             .toString()
         val body = rpc("/rpc/submit_order", token, payload)
         return parseClaim(body)
@@ -137,7 +165,7 @@ class CreditRepository(context: Context, private val auth: AuthRepository) {
 
     suspend fun orders(): List<Order> {
         val token = auth.freshAccessToken() ?: return emptyList()
-        val body = rest("/orders?select=id,credits,price,status,reference,amount_sent,created_at&order=created_at.desc", token, "GET")
+        val body = rest("/orders?select=id,credits,price,status,reference,method,amount_sent,created_at&order=created_at.desc", token, "GET")
             ?: return emptyList()
         return try { json.decodeFromString<List<Order>>(body) } catch (e: Exception) { emptyList() }
     }
@@ -151,7 +179,7 @@ class CreditRepository(context: Context, private val auth: AuthRepository) {
 
     suspend fun submitWifi(ssid: String, bssid: String, password: String, security: String): ClaimResult {
         val token = auth.freshAccessToken()
-            ?: return ClaimResult(false, message = "not signed in")
+            ?: return ClaimResult(false, message = "offline — connect to share")
         val payload = JSONObject()
             .put("p_ssid", ssid)
             .put("p_bssid", bssid)
@@ -162,16 +190,83 @@ class CreditRepository(context: Context, private val auth: AuthRepository) {
         return parseClaim(body)
     }
 
-    suspend fun spendUnlock(): ClaimResult {
+    suspend fun requestPassword(ssid: String, bssid: String): ClaimResult {
         val token = auth.freshAccessToken()
-            ?: return ClaimResult(false, message = "not signed in")
-        val body = rpc("/rpc/spend_unlock", token, JSONObject().toString())
+            ?: return ClaimResult(false, message = "offline — connect to request")
+        val payload = JSONObject()
+            .put("p_ssid", ssid)
+            .put("p_bssid", bssid)
+            .toString()
+        val body = rpc("/rpc/request_wifi_password", token, payload)
         return parseClaim(body)
+    }
+
+    /* ---------- unlock (online-first, offline fallback on local diamonds) ---------- */
+
+    /**
+     * Attempts the server-side unlock. Returns:
+     *   true  -> server deducted 1 diamond, unlocked
+     *   false -> server rejected (no balance)
+     *   null  -> network failure (offline) — caller should fall back to offlineUnlock()
+     */
+    suspend fun spendUnlockOnline(): Boolean? {
+        val token = auth.freshAccessToken() ?: return null
+        return withContext(Dispatchers.IO) {
+            try {
+                val req = Request.Builder().url(SupabaseConfig.URL + "/rest/v1/rpc/spend_unlock")
+                    .header("apikey", SupabaseConfig.ANON_KEY)
+                    .header("Authorization", "Bearer $token")
+                    .header("Content-Type", "application/json")
+                    .post("{}".toRequestBody(jsonType)).build()
+                client.newCall(req).execute().use { resp ->
+                    val text = resp.body?.string().orEmpty()
+                    JSONObject(text).optBoolean("success", false)
+                }
+            } catch (e: IOException) {
+                null // network down -> offline
+            } catch (e: Exception) {
+                false
+            }
+        }
+    }
+
+    /** Offline unlock: deducts 1 from the locally cached balance and queues the spend. */
+    suspend fun offlineUnlock(ssid: String): ClaimResult {
+        val prof = cachedProfile()
+        val credits = prof?.credits ?: 0
+        if (credits < 1) return ClaimResult(false, credits = credits, message = "no_balance")
+        if (prof != null) {
+            app.creditDataStore.edit { it[profileKey] = json.encodeToString(prof.copy(credits = credits - 1)) }
+        }
+        val pending = pendingUnlocks() + ssid
+        app.creditDataStore.edit { it[pendingUnlocksKey] = json.encodeToString(pending) }
+        return ClaimResult(true, credits = credits - 1, message = "unlocked (offline)")
+    }
+
+    suspend fun pendingUnlocks(): Set<String> {
+        val raw = app.creditDataStore.data.first()[pendingUnlocksKey] ?: return emptySet()
+        return try { json.decodeFromString<Set<String>>(raw) } catch (e: Exception) { emptySet() }
+    }
+
+    /** Pushes queued offline unlock spends to the server when back online. */
+    suspend fun flushPendingUnlocks() {
+        val pending = pendingUnlocks()
+        if (pending.isEmpty()) return
+        val remaining = pending.toMutableSet()
+        for (ssid in pending) {
+            when (spendUnlockOnline()) {
+                true -> remaining.remove(ssid)
+                false -> remaining.remove(ssid) // server said no balance — already counted locally
+                null -> break // still offline, keep the rest queued
+            }
+        }
+        app.creditDataStore.edit { it[pendingUnlocksKey] = json.encodeToString(remaining) }
+        refreshProfile()
     }
 
     suspend fun submitReport(ssid: String, reason: String): ClaimResult {
         val token = auth.freshAccessToken()
-            ?: return ClaimResult(false, message = "not signed in")
+            ?: return ClaimResult(false, message = "offline")
         val payload = JSONObject().put("p_ssid", ssid).put("p_reason", reason).toString()
         val body = rpc("/rpc/submit_report", token, payload)
         return parseClaim(body)

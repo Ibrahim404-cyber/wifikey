@@ -47,6 +47,10 @@ object WkColors {
     val AmberContainer = Color(0xFF362407)
     val NagadOrange = Color(0xFFF6921E)
     val NagadContainer = Color(0xFF382008)
+    val BkashPink = Color(0xFFE2136E)
+    val BkashContainer = Color(0xFF3B0D24)
+    val RocketPurple = Color(0xFF8C3494)
+    val RocketContainer = Color(0xFF2E1233)
 
     // Semantic Error
     val ErrorCoral = Color(0xFFF87171)

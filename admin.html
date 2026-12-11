@@ -176,20 +176,22 @@
         <ul id="packageList" style="list-style:none"></ul>
       </div>
 
-      <!-- nagad -->
+      <!-- gateways -->
       <div class="card">
-        <h1 style="font-size:17px;margin-bottom:12px">💰 Nagad number (deposit page)</h1>
+        <h1 style="font-size:17px;margin-bottom:12px">💰 Receiver numbers (deposit page)</h1>
         <div class="row">
-          <div class="field"><input id="inNagad" class="mono" placeholder="+8801XXXXXXXXX" /></div>
-          <button id="btnSaveNagad">Save number</button>
+          <div class="field"><label>bKash</label><input id="inBkash" class="mono" placeholder="+8801XXXXXXXXX" /></div>
+          <div class="field"><label>Nagad</label><input id="inNagad" class="mono" placeholder="+8801XXXXXXXXX" /></div>
+          <div class="field"><label>Rocket</label><input id="inRocket" class="mono" placeholder="+8801XXXXXXXXX" /></div>
         </div>
+        <button class="mt" id="btnSaveGateways">Save numbers</button>
       </div>
 
       <!-- orders -->
       <div class="card">
         <h1 style="font-size:17px;margin-bottom:12px">🛒 Pending deposits</h1>
         <div style="overflow-x:auto"><table>
-          <thead><tr><th>Phone</th><th>Ref / TrxID</th><th>Amount ৳</th><th>💎</th><th>Price</th><th>Status</th><th>When</th><th></th></tr></thead>
+          <thead><tr><th>Phone</th><th>Ref / TrxID</th><th>Method</th><th>Amount ৳</th><th>💎</th><th>Price</th><th>Status</th><th>When</th><th></th></tr></thead>
           <tbody id="orderRows"></tbody>
         </table></div>
       </div>
@@ -399,7 +401,7 @@ async function loadData(){
   }
 
   await loadPackages();
-  await loadNagad();
+  await loadGateways();
   await loadOrders();
   await loadUsers();
   await loadWifiRequests();
@@ -417,17 +419,19 @@ async function loadPackages(){
       <span>💎 <b>${p.credits}</b> credits — ৳${p.price}</span>
       <button class="small danger" onclick="delPackage('${p.id}')">remove</button></li>`).join("");
 }
-async function loadNagad(){
-  const r = await rest("/settings?select=value&key=eq.nagad_number");
-  if(r.ok && r.data && r.data[0]){ $("inNagad").value = r.data[0].value; log("nagad number loaded"); }
-  else log("load nagad failed: " + (r.data?.message||r.status), false);
+async function loadGateways(){
+  for (const [key, inputId] of [["bkash_number","inBkash"],["nagad_number","inNagad"],["rocket_number","inRocket"]]) {
+    const r = await rest(`/settings?select=value&key=eq.${key}`);
+    if(r.ok && r.data && r.data[0]){ $(inputId).value = r.data[0].value; log(key + " loaded"); }
+    else log("load " + key + " failed: " + (r.data?.message||r.status), false);
+  }
 }
 async function loadOrders(){
   const r = await rest("/orders?select=*&order=created_at.desc");
   if(!r.ok){ log("load orders failed: " + (r.data?.message||r.status), false); return; }
   $("orderRows").innerHTML = (r.data||[]).map(o =>
     `<tr><td class="mono">${esc(o.phone||"—")}</td>
-     <td class="mono">${esc(o.reference||"—")}</td><td>৳${o.amount_sent??"—"}</td>
+     <td class="mono">${esc(o.reference||"—")}</td><td>${esc(o.method||"Nagad")}</td><td>৳${o.amount_sent??"—"}</td>
      <td>${o.credits}</td><td>৳${o.price}</td>
      <td>${o.status}</td><td class="muted">${(o.created_at||"").slice(0,16).replace("T"," ")}</td>
      <td>${o.status==="pending" ? `<button class="small" onclick="approveOrder('${o.id}')">approve</button> <button class="small danger" onclick="rejectOrder('${o.id}')">✕</button>` : ""}</td></tr>`).join("");
@@ -442,15 +446,22 @@ async function loadUsers(){
 async function loadWifiRequests(){
   const r = await rest("/wifi_requests?select=*&order=created_at.desc");
   if(!r.ok){ log("load wifi requests failed: " + (r.data?.message||r.status), false); return; }
-  $("wifiReqRows").innerHTML = (r.data||[]).map(w =>
-    `<tr><td class="mono">${esc(w.phone||"—")}</td><td><b>${esc(w.ssid)}</b></td><td class="mono muted">${esc(w.bssid||"—")}</td>
-     <td class="mono">${esc(w.password)}</td><td>${esc(w.security||"WPA2")}</td><td>${w.status}</td>
-     <td>${w.status==="pending" ? `<button class="small" onclick="approveWifiReq('${w.id}')">approve</button> <button class="small danger" onclick="rejectWifiReq('${w.id}')">✕</button>` : ""}</td></tr>`).join("");
+  $("wifiReqRows").innerHTML = (r.data||[]).map(w => {
+    const pwCell = w.password
+      ? `<span class="mono">${esc(w.password)}</span>`
+      : (w.status==="pending"
+          ? `<input id="pw_${w.id}" class="mono" placeholder="type password" style="min-width:110px">`
+          : `<span class="muted">—</span>`);
+    return `<tr><td class="mono">${esc(w.phone||"—")}</td><td><b>${esc(w.ssid)}</b></td><td class="mono muted">${esc(w.bssid||"—")}</td>
+     <td>${pwCell}</td><td>${esc(w.security||"WPA2")}</td><td>${w.status}</td>
+     <td>${w.status==="pending" ? `<button class="small" onclick="approveWifiReq('${w.id}')">approve</button> <button class="small danger" onclick="rejectWifiReq('${w.id}')">✕</button>` : ""}</td></tr>`;
+  }).join("");
 }
 window.approveWifiReq = async id => {
-  const r = await rest("/rpc/approve_wifi_request", "POST", { p_req: id });
+  const pw = (document.getElementById("pw_"+id)?.value || "").trim();
+  const r = await rest("/rpc/approve_wifi_request", "POST", pw ? { p_req: id, p_password: pw } : { p_req: id });
   if(!r.ok){ toast("approve failed: " + (r.data?.message||r.status), false); }
-  else { log("wifi request approved → live +1 diamond"); toast("Approved — live +1 diamond ✓"); await loadData(); }
+  else { log("wifi request approved → live (password "+ (pw ? "typed by admin" : "from request") +")"); toast("Approved — live ✓"); await loadData(); }
 };
 window.rejectWifiReq = async id => {
   const r = await rest("/rpc/reject_wifi_request", "POST", { p_req: id });
@@ -520,13 +531,15 @@ window.delPackage = async id => {
   if(!r.ok) toast("remove failed", false); else { log("package removed"); await loadPackages(); }
 };
 
-$("btnSaveNagad").onclick = async () => {
-  const v = $("inNagad").value.trim();
-  if(!v){ toast("Enter a number", false); return; }
-  log("save nagad number → " + v);
-  const r = await rest("/settings?key=eq.nagad_number", "PATCH", { value: v });
-  if(!r.ok){ log("save nagad failed: " + (r.data?.message||r.status), false); toast("save failed", false); }
-  else { log("nagad number saved ✓"); toast("Nagad number saved ✓"); }
+$("btnSaveGateways").onclick = async () => {
+  let ok = true;
+  for (const [key, inputId] of [["bkash_number","inBkash"],["nagad_number","inNagad"],["rocket_number","inRocket"]]) {
+    const v = $(inputId).value.trim();
+    const r = await rest(`/settings?key=eq.${key}`, "PATCH", { value: v });
+    if(!r.ok){ log("save " + key + " failed: " + (r.data?.message||r.status), false); ok = false; }
+    else log(key + " saved → " + v);
+  }
+  if(ok) toast("Receiver numbers saved ✓"); else toast("One or more failed to save", false);
 };
 
 window.approveOrder = async id => {

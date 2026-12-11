@@ -84,6 +84,8 @@ data class CreditUi(
     val profile: Profile? = null,
     val packages: List<Pkg> = emptyList(),
     val nagad: String = "",
+    val bkash: String = "",
+    val rocket: String = "",
     val menuOpen: Boolean = false,
     val depositOpen: Boolean = false,
     val busy: Boolean = false,
@@ -228,8 +230,17 @@ class WifiViewModel(app: Application) : AndroidViewModel(app) {
             creditRepo.setPhone(phone)
             val fresh = creditRepo.refreshProfile()
             _credit.update { it.copy(profile = fresh ?: cached) }
+            creditRepo.flushPendingUnlocks()
             loadStoreData()
             loadRequestsAndOrders()
+        }
+    }
+
+    fun flushOffline() {
+        viewModelScope.launch {
+            creditRepo.flushPendingUnlocks()
+            val fresh = creditRepo.refreshProfile()
+            _credit.update { it.copy(profile = fresh ?: it.profile) }
         }
     }
 
@@ -237,8 +248,12 @@ class WifiViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             val pkgs = creditRepo.packages()
             val nagad = creditRepo.nagadNumber()
+            val bkash = creditRepo.bkashNumber()
+            val rocket = creditRepo.rocketNumber()
             val ords = creditRepo.orders()
-            _credit.update { it.copy(packages = pkgs, nagad = nagad, orders = ords) }
+            _credit.update {
+                it.copy(packages = pkgs, nagad = nagad, bkash = bkash, rocket = rocket, orders = ords)
+            }
         }
     }
 
@@ -388,7 +403,9 @@ class WifiViewModel(app: Application) : AndroidViewModel(app) {
             _credit.update { it.copy(menuOpen = false, depositOpen = true, buyMsg = null) }
             val pkgs = creditRepo.packages()
             val nagad = creditRepo.nagadNumber()
-            _credit.update { it.copy(packages = pkgs, nagad = nagad) }
+            val bkash = creditRepo.bkashNumber()
+            val rocket = creditRepo.rocketNumber()
+            _credit.update { it.copy(packages = pkgs, nagad = nagad, bkash = bkash, rocket = rocket) }
         }
     }
 
@@ -403,10 +420,10 @@ class WifiViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    fun buyPackage(id: String, reference: String, amount: Double) {
+    fun buyPackage(id: String, reference: String, amount: Double, method: String = "Nagad") {
         viewModelScope.launch {
             _credit.update { it.copy(busy = true, buyMsg = null) }
-            val r = creditRepo.buy(id, reference, amount)
+            val r = creditRepo.buy(id, reference, amount, method)
             if (r.success) {
                 val ords = creditRepo.orders()
                 _credit.update {
@@ -454,15 +471,49 @@ class WifiViewModel(app: Application) : AndroidViewModel(app) {
     fun unlock(ssid: String) {
         if (ssid in _state.value.unlocked) return
         viewModelScope.launch {
-            val r = creditRepo.spendUnlock()
+            val online = creditRepo.spendUnlockOnline()
+            when {
+                // online success
+                online == true -> {
+                    creditRepo.markUnlocked(ssid)
+                    _state.update { it.copy(unlocked = it.unlocked + ssid) }
+                    val fresh = creditRepo.refreshProfile()
+                    _credit.update { it.copy(profile = fresh ?: it.profile) }
+                }
+                // server rejected (no balance)
+                online == false -> {
+                    _state.update { it.copy(noBalance = true) }
+                    _credit.update { it.copy(menuOpen = true) }
+                }
+                // offline → unlock with locally cached diamonds
+                else -> {
+                    val r = creditRepo.offlineUnlock(ssid)
+                    if (r.success) {
+                        creditRepo.markUnlocked(ssid)
+                        _state.update { it.copy(unlocked = it.unlocked + ssid) }
+                        val p = creditRepo.cachedProfile()
+                        _credit.update { it.copy(profile = p ?: it.profile) }
+                    } else {
+                        _state.update { it.copy(noBalance = true) }
+                        _credit.update { it.copy(menuOpen = true) }
+                    }
+                }
+            }
+        }
+    }
+
+    fun requestPassword(ssid: String, bssid: String) {
+        viewModelScope.launch {
+            _credit.update { it.copy(busy = true, wifiMsg = null) }
+            val r = creditRepo.requestPassword(ssid, bssid)
             if (r.success) {
-                creditRepo.markUnlocked(ssid)
-                _state.update { it.copy(unlocked = it.unlocked + ssid) }
-                val fresh = creditRepo.refreshProfile()
-                _credit.update { it.copy(profile = fresh ?: it.profile) }
+                val reqs = creditRepo.wifiRequests()
+                _credit.update {
+                    it.copy(busy = false, wifiMsg = r.message, wifiRequests = reqs, pendingOpen = true)
+                }
+                _state.update { it.copy(selected = null) }
             } else {
-                _state.update { it.copy(noBalance = true) }
-                _credit.update { it.copy(menuOpen = true) }
+                _credit.update { it.copy(busy = false, wifiMsg = r.message) }
             }
         }
     }

@@ -325,6 +325,7 @@ private fun AuthedGate(vm: WifiViewModel, phone: String) {
         val obs = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) {
                 vm.checkUpdate()
+                vm.flushOffline()
                 val g = hasLocationPermission(context)
                 val l = isLocationEnabled(context)
                 val newlyReady = (g && l) && !(granted && locationOn)
@@ -1002,7 +1003,7 @@ private fun SharedTab(vm: WifiViewModel, credit: CreditUi) {
                             Text("💎 ${o.credits} diamonds — ${priceLabel(o.price)}", fontWeight = FontWeight.Bold, color = WkColors.TextPrimary)
                             Spacer(Modifier.height(3.dp))
                             Text(
-                                "Ref: ${if (o.reference.isBlank()) "—" else o.reference} · Amount ৳${o.amountSent ?: "—"}",
+                                "${if (o.method.isBlank()) "Nagad" else o.method} · Ref: ${if (o.reference.isBlank()) "—" else o.reference} · ৳${o.amountSent ?: "—"}",
                                 fontSize = 11.sp,
                                 color = WkColors.TextSecondary,
                                 fontFamily = FontFamily.Monospace,
@@ -1198,7 +1199,7 @@ private fun StoreTab(vm: WifiViewModel, credit: CreditUi) {
     }
 
     buying?.let { p ->
-        BuyConfirmDialog(vm = vm, pkg = p, nagad = credit.nagad, onClose = { buying = null })
+        ManualDepositDialog(vm = vm, pkg = p, credit = credit, onClose = { buying = null })
     }
 }
 
@@ -1309,7 +1310,7 @@ private fun SettingsTab(vm: WifiViewModel, state: UiState, phone: String) {
         }
 
         Text(
-            "WiFi Key v2.1.0 · Obsidian Precision UI",
+            "WiFi Key v2.3.0 · Obsidian Precision UI",
             color = WkColors.TextMuted,
             fontSize = 11.sp,
             textAlign = TextAlign.Center,
@@ -1568,73 +1569,85 @@ private fun WifiDetailDialog(vm: WifiViewModel, network: NetworkUi, unlocked: Bo
                         }
                     }
                 } else {
+                    // No saved password → request it, or contribute one yourself.
+                    WkPrimaryButton(
+                        text = "🔑 Request password",
+                        onClick = { vm.requestPassword(network.ssid, network.bssid) },
+                        modifier = Modifier.fillMaxWidth(),
+                        enabled = !credit.busy,
+                        busy = credit.busy,
+                    )
+                    Spacer(Modifier.height(6.dp))
                     Text(
-                        "No saved password yet — add one below.",
-                        fontSize = 13.sp,
+                        "Admin adds the password — it will appear here once approved.",
+                        fontSize = 11.5.sp,
                         color = WkColors.TextSecondary,
                     )
-                }
+                    AnimatedVisibility(visible = credit.wifiMsg != null) {
+                        Spacer(Modifier.height(8.dp))
+                        Text(credit.wifiMsg ?: "", fontSize = 13.sp, color = WkColors.EmeraldBright)
+                    }
 
-                Spacer(Modifier.height(16.dp))
-                HorizontalDivider(color = WkColors.BorderSubtle)
-                Spacer(Modifier.height(14.dp))
+                    Spacer(Modifier.height(16.dp))
+                    HorizontalDivider(color = WkColors.BorderSubtle)
+                    Spacer(Modifier.height(14.dp))
 
-                AnimatedVisibility(
-                    visible = !showAdd,
-                    exit = fadeOut() + shrinkVertically(),
-                ) {
-                    WkSecondaryButton(
-                        text = "➕ Share WiFi password",
-                        onClick = { showAdd = true },
-                        modifier = Modifier.fillMaxWidth(),
-                        accentColor = WkColors.EmeraldBright,
-                        borderColor = WkColors.EmeraldPrimary.copy(alpha = 0.4f),
-                    )
-                }
-                AnimatedVisibility(
-                    visible = showAdd,
-                    enter = fadeIn() + expandVertically(),
-                ) {
-                    Column {
-                        Text(
-                            "Share the correct password for this network (+1 💎 on approval)",
-                            fontSize = 12.sp,
-                            color = WkColors.TextSecondary,
-                        )
-                        Spacer(Modifier.height(10.dp))
-                        WkTextField(
-                            value = addPass,
-                            onValueChange = { addPass = it },
-                            label = "Password",
-                            singleLine = true,
-                            visualTransformation = PasswordVisualTransformation(),
-                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
-                        )
-                        AnimatedVisibility(visible = addPass.isNotEmpty() && addPass.length < 8) {
-                            Spacer(Modifier.height(6.dp))
-                            Text("Password must be at least 8 characters", fontSize = 11.sp, color = WkColors.ErrorCoral)
-                        }
-                        Spacer(Modifier.height(12.dp))
-                        WkPrimaryButton(
-                            text = "Submit for approval",
-                            onClick = { vm.submitWifi(network.ssid, network.bssid, addPass, sec) },
+                    AnimatedVisibility(
+                        visible = !showAdd,
+                        exit = fadeOut() + shrinkVertically(),
+                    ) {
+                        WkSecondaryButton(
+                            text = "➕ Share WiFi password (+1 💎)",
+                            onClick = { showAdd = true },
                             modifier = Modifier.fillMaxWidth(),
-                            enabled = addPass.length >= 8 && !credit.busy,
-                            busy = credit.busy,
+                            accentColor = WkColors.EmeraldBright,
+                            borderColor = WkColors.EmeraldPrimary.copy(alpha = 0.4f),
                         )
                     }
-                }
-                AnimatedVisibility(visible = credit.wifiMsg != null) {
-                    Spacer(Modifier.height(8.dp))
-                    Text(credit.wifiMsg ?: "", fontSize = 13.sp, color = WkColors.EmeraldBright)
+                    AnimatedVisibility(
+                        visible = showAdd,
+                        enter = fadeIn() + expandVertically(),
+                    ) {
+                        Column {
+                            Text(
+                                "Share the correct password for this network (+1 💎 on approval)",
+                                fontSize = 12.sp,
+                                color = WkColors.TextSecondary,
+                            )
+                            Spacer(Modifier.height(10.dp))
+                            WkTextField(
+                                value = addPass,
+                                onValueChange = { addPass = it },
+                                label = "Password",
+                                singleLine = true,
+                                visualTransformation = PasswordVisualTransformation(),
+                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+                            )
+                            AnimatedVisibility(visible = addPass.isNotEmpty() && addPass.length < 8) {
+                                Spacer(Modifier.height(6.dp))
+                                Text("Password must be at least 8 characters", fontSize = 11.sp, color = WkColors.ErrorCoral)
+                            }
+                            Spacer(Modifier.height(12.dp))
+                            WkPrimaryButton(
+                                text = "Submit for approval",
+                                onClick = { vm.submitWifi(network.ssid, network.bssid, addPass, sec) },
+                                modifier = Modifier.fillMaxWidth(),
+                                enabled = addPass.length >= 8 && !credit.busy,
+                                busy = credit.busy,
+                            )
+                        }
+                    }
                 }
 
-                Spacer(Modifier.height(10.dp))
-                TextButton(onClick = { vm.openReport(network.ssid) }, modifier = Modifier.fillMaxWidth()) {
-                    Text("⚠️ Report this network", color = WkColors.ErrorCoral, fontWeight = FontWeight.SemiBold)
-                }
-                AnimatedVisibility(visible = credit.reportMsg != null) {
-                    Text(credit.reportMsg ?: "", fontSize = 13.sp, color = WkColors.EmeraldBright)
+                // Report only for networks that already have a saved password
+                if (known != null) {
+                    Spacer(Modifier.height(10.dp))
+                    TextButton(onClick = { vm.openReport(network.ssid) }, modifier = Modifier.fillMaxWidth()) {
+                        Text("⚠️ Report this network", color = WkColors.ErrorCoral, fontWeight = FontWeight.SemiBold)
+                    }
+                    AnimatedVisibility(visible = credit.reportMsg != null) {
+                        Text(credit.reportMsg ?: "", fontSize = 13.sp, color = WkColors.EmeraldBright)
+                    }
                 }
 
                 Spacer(Modifier.height(4.dp))
@@ -1775,68 +1788,120 @@ private fun DepositDialog(vm: WifiViewModel, credit: CreditUi) {
     }
 
     buying?.let { p ->
-        BuyConfirmDialog(vm = vm, pkg = p, nagad = credit.nagad, onClose = { buying = null })
+        ManualDepositDialog(vm = vm, pkg = p, credit = credit, onClose = { buying = null })
     }
 }
 
 @Composable
-private fun BuyConfirmDialog(vm: WifiViewModel, pkg: Pkg, nagad: String, onClose: () -> Unit) {
+private fun ManualDepositDialog(vm: WifiViewModel, pkg: Pkg, credit: CreditUi, onClose: () -> Unit) {
     val context = LocalContext.current
     val clipboard = LocalClipboardManager.current
-    var ref by remember { mutableStateOf("") }
+    var method by remember { mutableStateOf("Nagad") }
+    var sender by remember { mutableStateOf("") }
+    var trxId by remember { mutableStateOf("") }
     var amount by remember(pkg.id) {
         mutableStateOf(if (pkg.price % 1.0 == 0.0) pkg.price.toInt().toString() else pkg.price.toString())
     }
-    val canSubmit = ref.isNotBlank() && (amount.toDoubleOrNull() ?: 0.0) > 0.0
 
-    Dialog(onDismissRequest = onClose) {
+    val selected = when (method) {
+        "bKash" -> Triple(method, credit.bkash, WkColors.BkashPink)
+        "Rocket" -> Triple(method, credit.rocket, WkColors.RocketPurple)
+        else -> Triple("Nagad", credit.nagad, WkColors.NagadOrange)
+    }
+    val receiver = selected.second
+
+    val digits = sender.filter(Char::isDigit)
+    val senderValid = digits.length == 11 && digits.startsWith("01")
+    val trxValid = trxId.trim().matches(Regex("[A-Za-z0-9]{6,24}"))
+    val canSubmit = senderValid && trxValid && (amount.toDoubleOrNull() ?: 0.0) > 0.0
+
+    Dialog(
+        onDismissRequest = onClose,
+        properties = DialogProperties(usePlatformDefaultWidth = false),
+    ) {
         WkGlassCard(
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 14.dp),
             containerColor = WkColors.SurfaceObsidian.copy(alpha = 0.98f),
             contentPadding = PaddingValues(20.dp),
         ) {
-            Text("Confirm order", style = MaterialTheme.typography.titleLarge, color = WkColors.TextPrimary)
+            Text("Manual deposit", style = MaterialTheme.typography.titleLarge, color = WkColors.TextPrimary)
             Text(
-                "${pkg.credits} diamonds — ${priceLabel(pkg.price)}",
-                fontSize = 13.sp,
+                "${pkg.credits} diamonds — ${priceLabel(pkg.price)} · pay & confirm below.",
+                fontSize = 12.5.sp,
                 color = WkColors.TextSecondary,
             )
-            Spacer(Modifier.height(16.dp))
+            Spacer(Modifier.height(14.dp))
 
+            // Gateway picker
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                GatewayPickButton("bKash", WkColors.BkashPink, WkColors.BkashContainer, method == "bKash", { method = "bKash" }, Modifier.weight(1f))
+                GatewayPickButton("Nagad", WkColors.NagadOrange, WkColors.NagadContainer, method == "Nagad", { method = "Nagad" }, Modifier.weight(1f))
+                GatewayPickButton("Rocket", WkColors.RocketPurple, WkColors.RocketContainer, method == "Rocket", { method = "Rocket" }, Modifier.weight(1f))
+            }
+            Spacer(Modifier.height(12.dp))
+
+            // Receiver number card
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(WkDimens.RadiusMd))
-                    .background(WkColors.NagadContainer.copy(alpha = 0.5f))
+                    .background(WkColors.SurfaceElevated.copy(alpha = 0.6f))
                     .padding(horizontal = 14.dp, vertical = 12.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                NagadBrandBadge()
-                Spacer(Modifier.width(10.dp))
-                Text(
-                    nagad.ifBlank { "+8801XXXXXXXXX" },
-                    fontFamily = FontFamily.Monospace,
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 15.sp,
-                    color = WkColors.NagadOrange,
-                    modifier = Modifier.weight(1f),
-                )
-                IconButton(onClick = {
-                    clipboard.setText(AnnotatedString(nagad))
-                    Toast.makeText(context, "Nagad number copied", Toast.LENGTH_SHORT).show()
-                }) {
-                    Icon(Icons.Filled.ContentCopy, "Copy", tint = WkColors.CyanPrimary)
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        "$method receiver",
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        color = selected.third,
+                    )
+                    Text(
+                        receiver.ifBlank { "+8801XXXXXXXXX" },
+                        fontFamily = FontFamily.Monospace,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 15.sp,
+                        color = WkColors.TextPrimary,
+                    )
                 }
+                WkSecondaryButton(
+                    text = "Copy",
+                    onClick = {
+                        clipboard.setText(AnnotatedString(receiver))
+                        Toast.makeText(context, "$method number copied", Toast.LENGTH_SHORT).show()
+                    },
+                    height = 34.dp,
+                )
             }
-            Spacer(Modifier.height(16.dp))
+            Spacer(Modifier.height(12.dp))
 
-            WkTextField(
-                value = ref,
-                onValueChange = { ref = it },
-                label = "Sender last digits / TrxID",
-                singleLine = true,
+            // Paste payment SMS auto-fill
+            WkSecondaryButton(
+                text = "📋 Paste payment SMS (auto-fill)",
+                onClick = {
+                    val text = clipboard.getText()?.text.orEmpty()
+                    if (text.isNotBlank()) {
+                        Regex("(?:Trx\\s*ID|Txn\\s*ID|TrxID|TxnID|Transaction\\s*ID|Ref\\s*No|Reference|RRN)\\s*[:\\-#]?\\s*([A-Z0-9]{6,24})", RegexOption.IGNORE_CASE)
+                            .find(text)?.let { trxId = it.groupValues[1].uppercase() }
+                        Regex("(?:Amount\\s*[:\\-]?\\s*(?:Tk|BDT|TK)?|Tk\\.?|BDT)\\s*([0-9][0-9,]*(?:\\.[0-9]{1,2})?)", RegexOption.IGNORE_CASE)
+                            .find(text)?.let { amount = it.groupValues[1].replace(",", "") }
+                        Regex("(?:\\+?88)?(01[3-9]\\d{8})").find(text)?.let { sender = it.groupValues[1] }
+                        if (sender.isNotBlank() && !sender.startsWith("01")) sender = ""
+                        Toast.makeText(context, "Auto-filled — verify & submit", Toast.LENGTH_SHORT).show()
+                    } else {
+                        Toast.makeText(context, "Clipboard is empty", Toast.LENGTH_SHORT).show()
+                    }
+                },
+                modifier = Modifier.fillMaxWidth(),
+                height = 40.dp,
             )
             Spacer(Modifier.height(12.dp))
+
             WkTextField(
                 value = amount,
                 onValueChange = { v -> amount = v.filter { it.isDigit() || it == '.' }.take(9) },
@@ -1844,19 +1909,68 @@ private fun BuyConfirmDialog(vm: WifiViewModel, pkg: Pkg, nagad: String, onClose
                 singleLine = true,
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
             )
+            Spacer(Modifier.height(12.dp))
+            WkTextField(
+                value = sender,
+                onValueChange = { v -> sender = v.filter(Char::isDigit).take(11) },
+                label = "Your sender number",
+                singleLine = true,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
+            )
+            Spacer(Modifier.height(12.dp))
+            WkTextField(
+                value = trxId,
+                onValueChange = { trxId = it.uppercase() },
+                label = "Transaction ID (TrxID)",
+                singleLine = true,
+                monospace = true,
+            )
             Spacer(Modifier.height(18.dp))
             WkPrimaryButton(
-                text = "Submit order",
+                text = "Submit payment request",
                 onClick = {
-                    vm.buyPackage(pkg.id, ref.trim(), amount.toDoubleOrNull() ?: 0.0)
+                    vm.buyPackage(pkg.id, trxId.trim(), amount.toDoubleOrNull() ?: 0.0, method)
                     onClose()
                 },
                 modifier = Modifier.fillMaxWidth(),
-                enabled = canSubmit,
+                enabled = canSubmit && !credit.busy,
+                busy = credit.busy,
             )
             Spacer(Modifier.height(6.dp))
             WkSecondaryButton(text = "Cancel", onClick = onClose, modifier = Modifier.fillMaxWidth())
         }
+    }
+}
+
+@Composable
+private fun GatewayPickButton(
+    label: String,
+    accent: Color,
+    container: Color,
+    active: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val shape = RoundedCornerShape(WkDimens.RadiusMd)
+    Column(
+        modifier = modifier
+            .bounceClick(onClick = onClick)
+            .clip(shape)
+            .background(if (active) container else WkColors.SurfaceElevated.copy(alpha = 0.5f))
+            .border(
+                1.5.dp,
+                if (active) accent.copy(alpha = 0.7f) else WkColors.BorderSubtle,
+                shape,
+            )
+            .padding(vertical = 10.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Text(
+            label,
+            color = if (active) accent else WkColors.TextSecondary,
+            fontWeight = if (active) FontWeight.ExtraBold else FontWeight.SemiBold,
+            fontSize = 12.5.sp,
+        )
     }
 }
 
@@ -1888,7 +2002,7 @@ private fun PendingDialog(vm: WifiViewModel, credit: CreditUi) {
                         Spacer(Modifier.width(10.dp))
                         Column(Modifier.weight(1f)) {
                             Text("💎 ${o.credits} diamonds — ${priceLabel(o.price)}", fontWeight = FontWeight.SemiBold, color = WkColors.TextPrimary)
-                            Text(statusLabel(o.status), fontSize = 11.sp, color = WkColors.TextSecondary)
+                            Text("${if (o.method.isBlank()) "Nagad" else o.method} · ${statusLabel(o.status)}", fontSize = 11.sp, color = WkColors.TextSecondary)
                         }
                     }
                 }
