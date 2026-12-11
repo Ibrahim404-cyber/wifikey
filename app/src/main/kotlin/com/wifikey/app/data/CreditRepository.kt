@@ -4,6 +4,7 @@ import android.content.Context
 import android.util.Log
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
+import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
@@ -43,6 +44,8 @@ data class Order(
     val credits: Int = 0,
     val price: Double = 0.0,
     val status: String = "pending",
+    val reference: String = "",
+    @SerialName("amount_sent") val amountSent: Double? = null,
     @SerialName("created_at") val createdAt: String = "",
 )
 
@@ -51,6 +54,7 @@ data class WifiRequest(
     val id: String = "",
     val ssid: String = "",
     val bssid: String? = null,
+    val security: String = "WPA2",
     val status: String = "pending",
     @SerialName("created_at") val createdAt: String = "",
 )
@@ -70,6 +74,9 @@ class CreditRepository(context: Context, private val auth: AuthRepository) {
     private val json = Json { ignoreUnknownKeys = true; coerceInputValues = true }
     private val profileKey = stringPreferencesKey("profile_json")
     private val unlockedKey = stringPreferencesKey("unlocked_json")
+    private val hiddenSsidsKey = stringPreferencesKey("hidden_ssids_json")
+    private val hiddenAppsKey = stringPreferencesKey("hidden_apps_json")
+    private val stealthModeKey = booleanPreferencesKey("stealth_mode")
 
     /* ---------- profile (offline-first: cache, then refresh) ---------- */
 
@@ -130,14 +137,14 @@ class CreditRepository(context: Context, private val auth: AuthRepository) {
 
     suspend fun orders(): List<Order> {
         val token = auth.currentSession()?.accessToken ?: return emptyList()
-        val body = rest("/orders?select=id,credits,price,status,created_at&order=created_at.desc", token, "GET")
+        val body = rest("/orders?select=id,credits,price,status,reference,amount_sent,created_at&order=created_at.desc", token, "GET")
             ?: return emptyList()
         return try { json.decodeFromString<List<Order>>(body) } catch (e: Exception) { emptyList() }
     }
 
     suspend fun wifiRequests(): List<WifiRequest> {
         val token = auth.currentSession()?.accessToken ?: return emptyList()
-        val body = rest("/wifi_requests?select=id,ssid,bssid,status,created_at&order=created_at.desc", token, "GET")
+        val body = rest("/wifi_requests?select=id,ssid,bssid,security,status,created_at&order=created_at.desc", token, "GET")
             ?: return emptyList()
         return try { json.decodeFromString<List<WifiRequest>>(body) } catch (e: Exception) { emptyList() }
     }
@@ -178,6 +185,45 @@ class CreditRepository(context: Context, private val auth: AuthRepository) {
     suspend fun markUnlocked(ssid: String) {
         val cur = unlockedSsids()
         app.creditDataStore.edit { it[unlockedKey] = json.encodeToString(cur + ssid) }
+    }
+
+    /* ---------- privacy / stealth / hide app & ssid lists ---------- */
+
+    suspend fun hiddenSsids(): Set<String> {
+        val raw = app.creditDataStore.data.first()[hiddenSsidsKey] ?: return emptySet()
+        return try { json.decodeFromString<Set<String>>(raw) } catch (e: Exception) { emptySet() }
+    }
+
+    suspend fun toggleHiddenSsid(ssid: String): Set<String> {
+        val cur = hiddenSsids()
+        val updated = if (ssid in cur) cur - ssid else cur + ssid
+        app.creditDataStore.edit { it[hiddenSsidsKey] = json.encodeToString(updated) }
+        return updated
+    }
+
+    suspend fun clearHiddenSsids(): Set<String> {
+        app.creditDataStore.edit { it[hiddenSsidsKey] = json.encodeToString(emptySet<String>()) }
+        return emptySet()
+    }
+
+    suspend fun hiddenApps(): Set<String> {
+        val raw = app.creditDataStore.data.first()[hiddenAppsKey] ?: return emptySet()
+        return try { json.decodeFromString<Set<String>>(raw) } catch (e: Exception) { emptySet() }
+    }
+
+    suspend fun toggleHiddenApp(pkgName: String): Set<String> {
+        val cur = hiddenApps()
+        val updated = if (pkgName in cur) cur - pkgName else cur + pkgName
+        app.creditDataStore.edit { it[hiddenAppsKey] = json.encodeToString(updated) }
+        return updated
+    }
+
+    suspend fun stealthMode(): Boolean {
+        return app.creditDataStore.data.first()[stealthModeKey] ?: false
+    }
+
+    suspend fun setStealthMode(enabled: Boolean) {
+        app.creditDataStore.edit { it[stealthModeKey] = enabled }
     }
 
     private fun parseClaim(body: String): ClaimResult = try {

@@ -1,63 +1,218 @@
 package com.wifikey.app.ui
 
-import android.os.Build
-import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Shapes
+import androidx.compose.material3.Typography
 import androidx.compose.material3.darkColorScheme
-import androidx.compose.material3.dynamicDarkColorScheme
-import androidx.compose.material3.dynamicLightColorScheme
-import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 
-// "Modern UI" dark palette — cyan primary / green accent (matches admin panel + Stitch design system)
-private val DarkColors = darkColorScheme(
-    primary = Color(0xFF38BDF8),
-    onPrimary = Color(0xFF082F49),
-    primaryContainer = Color(0xFF0E7490),
-    onPrimaryContainer = Color(0xFFBAE6FD),
-    secondary = Color(0xFF34D399),
-    onSecondary = Color(0xFF052E22),
-    secondaryContainer = Color(0xFF065F46),
+/**
+ * WifiKey — "Obsidian Precision" Design System Tokens.
+ * Deep navy-black surfaces paired with Electric Cyan & Vault Emerald accents.
+ */
+object WkColors {
+    // Surfaces
+    val BgAbyss = Color(0xFF060B14)
+    val BgDeepNavy = Color(0xFF0A1222)
+    val SurfaceObsidian = Color(0xFF0E172A)
+    val SurfaceElevated = Color(0xFF14213B)
+    val SurfaceInteractive = Color(0xFF192948)
+    val SurfaceInput = Color(0xFF09101E)
+
+    // Primary — Electric Cyan
+    val CyanPrimary = Color(0xFF38BDF8)
+    val CyanDeep = Color(0xFF0284C7)
+    val CyanBright = Color(0xFF7DD3FC)
+    val CyanContainer = Color(0xFF0C2D48)
+    val CyanGlow = Color(0x2E38BDF8)
+
+    // Secondary — Vault Emerald
+    val EmeraldPrimary = Color(0xFF10B981)
+    val EmeraldBright = Color(0xFF34D399)
+    val EmeraldDeep = Color(0xFF059669)
+    val EmeraldContainer = Color(0xFF073327)
+    val EmeraldGlow = Color(0x2E10B981)
+
+    // Tertiary — Diamond Amber & Nagad Brand
+    val AmberDiamond = Color(0xFFFBBF24)
+    val AmberDeep = Color(0xFFD97706)
+    val AmberContainer = Color(0xFF362407)
+    val NagadOrange = Color(0xFFF6921E)
+    val NagadContainer = Color(0xFF382008)
+
+    // Semantic Error
+    val ErrorCoral = Color(0xFFF87171)
+    val ErrorDeep = Color(0xFFDC2626)
+    val ErrorContainer = Color(0xFF3B1219)
+
+    // Typography Hierarchy
+    val TextPrimary = Color(0xFFF1F5F9)
+    val TextSecondary = Color(0xFF94A3B8)
+    val TextMuted = Color(0xFF64748B)
+
+    // Borders & Glass Highlights
+    val BorderSubtle = Color(0xFF1E2D4A)
+    val BorderHighlight = Color(0xFF2D446E)
+    val GlassHighlightTop = Color(0x24FFFFFF)
+
+    // Gradients
+    val PrimaryGradient = Brush.linearGradient(listOf(CyanPrimary, CyanDeep))
+    val EmeraldGradient = Brush.linearGradient(listOf(EmeraldBright, EmeraldDeep))
+    val AmberGradient = Brush.linearGradient(listOf(AmberDiamond, AmberDeep))
+    val CardBorderBrush = Brush.verticalGradient(listOf(GlassHighlightTop, BorderSubtle))
+    val VaultCardBorderBrush = Brush.verticalGradient(listOf(EmeraldBright.copy(alpha = 0.45f), BorderSubtle))
+    val CyanCardBorderBrush = Brush.verticalGradient(listOf(CyanPrimary.copy(alpha = 0.55f), BorderSubtle))
+    val AmberGradientBorderBrush = Brush.verticalGradient(listOf(AmberDiamond.copy(alpha = 0.5f), BorderSubtle))
+}
+
+object WkDimens {
+    val RadiusXs = 8.dp
+    val RadiusSm = 10.dp
+    val RadiusMd = 14.dp
+    val RadiusLg = 18.dp
+    val RadiusXl = 22.dp
+    val Radius2Xl = 26.dp
+
+    val SpaceXs = 4.dp
+    val SpaceSm = 8.dp
+    val SpaceMd = 12.dp
+    val SpaceLg = 16.dp
+    val SpaceXl = 20.dp
+    val Space2Xl = 24.dp
+}
+
+private val ObsidianDarkColorScheme = darkColorScheme(
+    primary = WkColors.CyanPrimary,
+    onPrimary = Color(0xFF041E30),
+    primaryContainer = WkColors.CyanContainer,
+    onPrimaryContainer = WkColors.CyanBright,
+    secondary = WkColors.EmeraldBright,
+    onSecondary = Color(0xFF03281D),
+    secondaryContainer = WkColors.EmeraldContainer,
     onSecondaryContainer = Color(0xFFA7F3D0),
-    tertiary = Color(0xFFFBBF24),
-    onTertiary = Color(0xFF422006),
-    background = Color(0xFF0B1220),
-    onBackground = Color(0xFFE6EDF7),
-    surface = Color(0xFF111A2C),
-    onSurface = Color(0xFFE6EDF7),
-    surfaceVariant = Color(0xFF16233A),
-    onSurfaceVariant = Color(0xFF8AA0BF),
-    outline = Color(0xFF22304A),
-    outlineVariant = Color(0xFF1A2740),
-    error = Color(0xFFF87171),
+    tertiary = WkColors.AmberDiamond,
+    onTertiary = Color(0xFF3B2100),
+    tertiaryContainer = WkColors.AmberContainer,
+    onTertiaryContainer = Color(0xFFFDE68A),
+    background = WkColors.BgAbyss,
+    onBackground = WkColors.TextPrimary,
+    surface = WkColors.SurfaceObsidian,
+    onSurface = WkColors.TextPrimary,
+    surfaceVariant = WkColors.SurfaceElevated,
+    onSurfaceVariant = WkColors.TextSecondary,
+    outline = WkColors.BorderSubtle,
+    outlineVariant = WkColors.BorderHighlight,
+    error = WkColors.ErrorCoral,
     onError = Color(0xFF450A0A),
+    errorContainer = WkColors.ErrorContainer,
+    onErrorContainer = Color(0xFFFECACA),
 )
 
-private val LightColors = lightColorScheme(
-    primary = Color(0xFF0284C7),
-    onPrimary = Color.White,
-    primaryContainer = Color(0xFFE0F2FE),
-    onPrimaryContainer = Color(0xFF0C4A6E),
-    secondary = Color(0xFF059669),
-    onSecondary = Color.White,
-    tertiary = Color(0xFFD97706),
-    background = Color(0xFFF5F9FF),
-    onBackground = Color(0xFF0F172A),
-    surface = Color.White,
-    onSurface = Color(0xFF0F172A),
-    surfaceVariant = Color(0xFFE8EEF8),
-    onSurfaceVariant = Color(0xFF64748B),
-    outline = Color(0xFFCBD5E1),
-    error = Color(0xFFDC2626),
+private val WkTypography = Typography(
+    headlineLarge = TextStyle(
+        fontFamily = FontFamily.SansSerif,
+        fontWeight = FontWeight.ExtraBold,
+        fontSize = 28.sp,
+        lineHeight = 34.sp,
+        letterSpacing = (-0.5).sp,
+    ),
+    headlineMedium = TextStyle(
+        fontFamily = FontFamily.SansSerif,
+        fontWeight = FontWeight.ExtraBold,
+        fontSize = 24.sp,
+        lineHeight = 30.sp,
+        letterSpacing = (-0.4).sp,
+    ),
+    headlineSmall = TextStyle(
+        fontFamily = FontFamily.SansSerif,
+        fontWeight = FontWeight.Bold,
+        fontSize = 20.sp,
+        lineHeight = 26.sp,
+        letterSpacing = (-0.3).sp,
+    ),
+    titleLarge = TextStyle(
+        fontFamily = FontFamily.SansSerif,
+        fontWeight = FontWeight.Bold,
+        fontSize = 18.sp,
+        lineHeight = 24.sp,
+        letterSpacing = (-0.2).sp,
+    ),
+    titleMedium = TextStyle(
+        fontFamily = FontFamily.SansSerif,
+        fontWeight = FontWeight.SemiBold,
+        fontSize = 15.sp,
+        lineHeight = 21.sp,
+        letterSpacing = (-0.1).sp,
+    ),
+    titleSmall = TextStyle(
+        fontFamily = FontFamily.SansSerif,
+        fontWeight = FontWeight.SemiBold,
+        fontSize = 13.sp,
+        lineHeight = 18.sp,
+    ),
+    bodyLarge = TextStyle(
+        fontFamily = FontFamily.SansSerif,
+        fontWeight = FontWeight.Normal,
+        fontSize = 15.sp,
+        lineHeight = 22.sp,
+    ),
+    bodyMedium = TextStyle(
+        fontFamily = FontFamily.SansSerif,
+        fontWeight = FontWeight.Normal,
+        fontSize = 13.5.sp,
+        lineHeight = 19.sp,
+    ),
+    bodySmall = TextStyle(
+        fontFamily = FontFamily.SansSerif,
+        fontWeight = FontWeight.Normal,
+        fontSize = 12.sp,
+        lineHeight = 16.sp,
+    ),
+    labelLarge = TextStyle(
+        fontFamily = FontFamily.SansSerif,
+        fontWeight = FontWeight.Bold,
+        fontSize = 13.sp,
+        lineHeight = 18.sp,
+        letterSpacing = 0.2.sp,
+    ),
+    labelMedium = TextStyle(
+        fontFamily = FontFamily.SansSerif,
+        fontWeight = FontWeight.SemiBold,
+        fontSize = 11.5.sp,
+        lineHeight = 15.sp,
+        letterSpacing = 0.3.sp,
+    ),
+    labelSmall = TextStyle(
+        fontFamily = FontFamily.Monospace,
+        fontWeight = FontWeight.Medium,
+        fontSize = 11.sp,
+        lineHeight = 14.sp,
+        letterSpacing = 0.2.sp,
+    ),
+)
+
+private val WkShapes = Shapes(
+    extraSmall = RoundedCornerShape(WkDimens.RadiusXs),
+    small = RoundedCornerShape(WkDimens.RadiusSm),
+    medium = RoundedCornerShape(WkDimens.RadiusMd),
+    large = RoundedCornerShape(WkDimens.RadiusLg),
+    extraLarge = RoundedCornerShape(WkDimens.RadiusXl),
 )
 
 @Composable
 fun WifiKeyTheme(content: @Composable () -> Unit) {
-    val dark = isSystemInDarkTheme()
-    val colors = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-        if (dark) dynamicDarkColorScheme(LocalContext.current) else dynamicLightColorScheme(LocalContext.current)
-    } else if (dark) DarkColors else LightColors
-    MaterialTheme(colorScheme = colors, content = content)
+    MaterialTheme(
+        colorScheme = ObsidianDarkColorScheme,
+        typography = WkTypography,
+        shapes = WkShapes,
+        content = content,
+    )
 }
