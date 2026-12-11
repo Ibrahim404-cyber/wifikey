@@ -42,6 +42,12 @@
   .chip.off{background:rgba(248,113,113,.15);color:var(--err)}
   .badge{color:var(--acc);font-size:13px}
   .hidden{display:none}
+  .tabs{display:flex;gap:8px;margin-bottom:16px}
+  .tab{flex:1;min-height:42px;padding:0 12px;border:1px solid var(--line);border-radius:10px;background:var(--panel2);color:var(--txt);font-weight:700;font-size:13px;cursor:pointer}
+  .tab.active{border-color:var(--acc);background:rgba(56,189,248,.12);color:var(--acc)}
+  tr.reported>td{background:rgba(248,113,113,.12)!important;border-bottom-color:rgba(248,113,113,.3)}
+  .actions{white-space:nowrap}
+  .actions button{margin:0 2px 0 0}
   .toast{position:fixed;bottom:24px;left:50%;transform:translateX(-50%);
        background:var(--panel2);border:1px solid var(--line);padding:12px 20px;border-radius:10px;
        font-size:14px;z-index:99;max-width:90vw}
@@ -93,6 +99,11 @@
     </div>
 
     <div id="adminView" class="hidden">
+      <div class="tabs">
+        <button type="button" class="tab active" id="tabOverview" onclick="switchPage('overview')">🏠 Overview</button>
+        <button type="button" class="tab" id="tabNetworks" onclick="switchPage('networks')">📡 Network database</button>
+      </div>
+      <div id="pageOverview">
       <div class="card spread">
         <div><div class="muted">Total networks</div><div style="font-size:26px;font-weight:800" id="statTotal">—</div></div>
         <div><div class="muted">Active</div><div style="font-size:26px;font-weight:800;color:var(--ok)" id="statActive">—</div></div>
@@ -121,35 +132,6 @@
         <p class="muted mb" style="font-size:12px">Paste <b>router logs</b> (<code>BSSID</code> / <code>ESSID</code> / <code>WPA PSK</code>) or <b>CSV</b> (<code>SSID,BSSID,Password,Security</code>). Auto-parses fields &amp; skips SSIDs already imported.</p>
         <textarea id="bulk" rows="12" placeholder="Paste router logs — parsed automatically:&#10;26/11/26 18:15&#10;BSSID: 3C:64:CF:81:6F:E4&#10;ESSID: TP-Link_6FE4&#10;WPS PIN: 47019850&#10;WPA PSK: 47019850&#10;&#10;…or CSV: HomeWiFi,AA:BB:CC:DD:EE:FF,mypass,WPA2"></textarea>
         <button class="mt" id="btnBulk">Import all</button>
-      </div>
-
-      <div class="card">
-        <h1 style="font-size:17px;margin-bottom:12px">📡 Network database</h1>
-        <div class="row" style="align-items:flex-end">
-          <div class="field"><label>SSID *</label><input id="inSsid" placeholder="HomeWiFi" /></div>
-          <div class="field"><label>BSSID (MAC)</label><input id="inBssid" class="mono" placeholder="AA:BB:CC:DD:EE:FF" /></div>
-          <div class="field"><label>Password *</label><input id="inPass" placeholder="secret123" /></div>
-          <div class="field"><label>Security</label>
-            <select id="inSec">
-              <option>WPA2</option><option>WPA3</option><option>WPA</option><option>WEP</option><option>OPEN</option>
-            </select></div>
-        </div>
-        <div class="row mt" style="align-items:flex-end">
-          <div class="field"><label>Note</label><input id="inNote" placeholder="optional" /></div>
-          <div class="field" style="max-width:140px">
-            <label>Active</label>
-            <select id="inActive"><option value="true">Yes</option><option value="false">No</option></select></div>
-          <button id="btnAdd" style="align-self:flex-end">Add → live</button>
-        </div>
-        <div class="muted mt" style="font-size:12px">Changes go live instantly — the app picks them up as a <b>patch update</b> next time a user is online.</div>
-        <div style="overflow-x:auto;margin-top:14px;padding-top:14px;border-top:1px solid var(--line)">
-        <table>
-          <thead><tr>
-            <th>SSID</th><th>BSSID</th><th>Password</th><th>Security</th><th>Active</th><th>Updated</th><th></th>
-          </tr></thead>
-          <tbody id="rows"></tbody>
-        </table>
-        </div>
       </div>
 
       <div class="card">
@@ -219,6 +201,39 @@
         </table></div>
       </div>
     </div>
+    <div id="pageNetworks" class="hidden">
+      <div class="card">
+        <div class="spread mb">
+          <h1 style="font-size:17px">📡 Network database</h1>
+          <input id="dbSearch" class="mono" placeholder="🔍 Search SSID / BSSID…" style="max-width:250px" oninput="renderDb()">
+        </div>
+        <div class="muted mb" style="font-size:12px">Add or edit networks below. 🔴 <b>Red rows</b> = users reported this network (pending). Changes go live instantly — the app picks them up as a <b>patch update</b> next time a user is online.</div>
+        <div class="row" style="align-items:flex-end">
+          <div class="field"><label>SSID *</label><input id="inSsid" placeholder="HomeWiFi" /></div>
+          <div class="field"><label>BSSID (MAC)</label><input id="inBssid" class="mono" placeholder="AA:BB:CC:DD:EE:FF" /></div>
+          <div class="field"><label>Password *</label><input id="inPass" placeholder="secret123" /></div>
+          <div class="field"><label>Security</label>
+            <select id="inSec">
+              <option>WPA2</option><option>WPA3</option><option>WPA</option><option>WEP</option><option>OPEN</option>
+            </select></div>
+        </div>
+        <div class="row mt" style="align-items:flex-end">
+          <div class="field"><label>Note</label><input id="inNote" placeholder="optional" /></div>
+          <div class="field" style="max-width:140px">
+            <label>Active</label>
+            <select id="inActive"><option value="true">Yes</option><option value="false">No</option></select></div>
+          <button id="btnAdd" style="align-self:flex-end">Add → live</button>
+        </div>
+        <div style="overflow-x:auto;margin-top:14px;padding-top:14px;border-top:1px solid var(--line)">
+        <table>
+          <thead><tr>
+            <th>SSID</th><th>BSSID</th><th>Password</th><th>Security</th><th>Active</th><th>Updated</th><th></th>
+          </tr></thead>
+          <tbody id="rows"></tbody>
+        </table>
+        </div>
+      </div>
+    </div>
   </div>
 
   <!-- logs — always visible so every click & result is verifiable -->
@@ -249,6 +264,7 @@ const URL = "https://fuptnjprvcmzpmqrrntz.supabase.co";
 const ANON = "sb_publishable_RoumzuVEQPkozYg_vXHe8w__osKmVSp";
 let token = localStorage.getItem("wk_token") || null;
 let refresh = localStorage.getItem("wk_refresh") || null;
+let dbRows = [], editingId = null, reportedSsids = new Set();
 
 const $ = id => document.getElementById(id);
 function show(el){ el.classList.remove("hidden"); }
@@ -363,27 +379,16 @@ $("btnLogout").onclick = async () => { await authFetch("/logout","POST"); clearS
 async function loadData(){
   const { ok, data, status } = await rest("/wifi_passwords?select=*&order=ssid.asc");
   if(!ok){ log("load networks failed: " + (data?.message||status), false); toast("load failed", false); return; }
-  const rows = data || [];
-  log("loaded " + rows.length + " network(s)");
+  dbRows = data || [];
+  log("loaded " + dbRows.length + " network(s)");
   let active=0, hidden=0;
-  $("rows").innerHTML = rows.map(r => {
-    if(r.active) active++; else hidden++;
-    const upd = (r.updated_at||"").slice(0,10);
-    return `<tr>
-      <td><b>${esc(r.ssid)}</b>${r.note?`<div class="muted" style="font-size:11px">${esc(r.note)}</div>`:""}</td>
-      <td class="mono muted">${esc(r.bssid||"—")}</td>
-      <td class="mono">${esc(r.password)}</td>
-      <td>${esc(r.security||"WPA2")}</td>
-      <td><span class="chip ${r.active?"on":"off"}">${r.active?"on":"off"}</span></td>
-      <td class="muted">${upd}</td>
-      <td>
-        <button class="small" onclick="toggle('${r.id}', ${!r.active})">${r.active?"hide":"show"}</button>
-        <button class="small ghost" onclick="del('${r.id}')">✕</button>
-      </td></tr>`;
-  }).join("");
-  $("statTotal").textContent = rows.length;
+  dbRows.forEach(r => { if(r.active) active++; else hidden++; });
+  $("statTotal").textContent = dbRows.length;
   $("statActive").textContent = active;
   $("statInactive").textContent = hidden;
+
+  await loadReports();   // fetch reports first so rows can be red-highlighted
+  renderDb();
 
   const a = await rest("/admins?select=*&order=email");
   if(!a.ok) log("load admins failed: " + (a.data?.message||a.status), false);
@@ -401,7 +406,6 @@ async function loadData(){
   await loadOrders();
   await loadUsers();
   await loadWifiRequests();
-  await loadReports();
   await loadAppUpdate();
 }
 
@@ -466,11 +470,14 @@ window.rejectWifiReq = async id => {
 
 async function loadReports(){
   const r = await rest("/reports?select=*&order=created_at.desc");
+  reportedSsids = new Set();
   if(!r.ok){ log("load reports failed: " + (r.data?.message||r.status), false); return; }
+  (r.data||[]).forEach(p => { if(p.status === "pending") reportedSsids.add(String(p.ssid||"").trim().toUpperCase()); });
   $("reportRows").innerHTML = (r.data||[]).map(p =>
     `<tr><td class="mono">${esc(p.phone||"—")}</td><td><b>${esc(p.ssid)}</b></td><td>${esc(p.reason)}</td>
      <td class="muted">${(p.created_at||"").slice(0,16).replace("T"," ")}</td>
      <td>${p.status==="pending" ? `<button class="small" onclick="markReportDone('${p.id}')">done</button>` : `<span class="muted">${p.status}</span>`}</td></tr>`).join("");
+  renderDb();
 }
 window.markReportDone = async id => {
   const r = await rest(`/reports?id=eq.${id}`, "PATCH", { status: "handled" });
@@ -650,6 +657,63 @@ window.del = async id => {
   const r = await rest(`/wifi_passwords?id=eq.${id}`, "DELETE");
   if(!r.ok){ log("delete failed: " + (r.data?.message||r.status), false); toast("delete failed", false); }
   else { log("deleted ✓"); toast("Deleted"); await loadData(); }
+};
+
+// ---------- network database page: tabs, search, edit, red-highlight ----------
+const SEC_OPTS = ["WPA2","WPA3","WPA","WEP","OPEN"];
+function switchPage(page){
+  $("pageOverview").classList.toggle("hidden", page !== "overview");
+  $("pageNetworks").classList.toggle("hidden", page !== "networks");
+  $("tabOverview").classList.toggle("active", page === "overview");
+  $("tabNetworks").classList.toggle("active", page === "networks");
+}
+function secSelect(selected){
+  return `<select id="e_sec">` + SEC_OPTS.map(o => `<option${o===selected?" selected":""}>${o}</option>`).join("") + `</select>`;
+}
+function dbRowHtml(r){
+  const upd = (r.updated_at||"").slice(0,10);
+  const reported = reportedSsids.has(String(r.ssid||"").trim().toUpperCase());
+  const cls = reported ? ' class="reported"' : '';
+  if (editingId === r.id) {
+    return `<tr${cls} style="background:rgba(56,189,248,.05)">
+      <td><input id="e_ssid" value="${esc(r.ssid)}"></td>
+      <td><input id="e_bssid" class="mono" value="${esc(r.bssid||"")}"></td>
+      <td><input id="e_pass" class="mono" value="${esc(r.password)}"></td>
+      <td>${secSelect(r.security||"WPA2")}</td>
+      <td><span class="chip ${r.active?"on":"off"}">${r.active?"on":"off"}</span></td>
+      <td class="muted">${upd}</td>
+      <td class="actions"><button class="small" onclick="saveRow('${r.id}')">💾 save</button> <button class="small ghost" onclick="editingId=null;renderDb()">✕</button></td>
+    </tr>`;
+  }
+  return `<tr${cls}>
+    <td><b>${esc(r.ssid)}</b>${r.note?`<div class="muted" style="font-size:11px">${esc(r.note)}</div>`:""}</td>
+    <td class="mono muted">${esc(r.bssid||"—")}</td>
+    <td class="mono">${esc(r.password)}</td>
+    <td>${esc(r.security||"WPA2")}</td>
+    <td><span class="chip ${r.active?"on":"off"}">${r.active?"on":"off"}</span></td>
+    <td class="muted">${upd}</td>
+    <td class="actions">
+      <button class="small" onclick="editRow('${r.id}')">✎ edit</button>
+      <button class="small" onclick="toggle('${r.id}', ${!r.active})">${r.active?"hide":"show"}</button>
+      <button class="small danger" onclick="del('${r.id}')">✕</button>
+    </td></tr>`;
+}
+function renderDb(){
+  const q = ($("dbSearch")?.value || "").trim().toLowerCase();
+  const rows = q ? dbRows.filter(r => (r.ssid||"").toLowerCase().includes(q) || (r.bssid||"").toLowerCase().includes(q)) : dbRows;
+  $("rows").innerHTML = rows.map(dbRowHtml).join("");
+}
+window.editRow = id => { editingId = id; renderDb(); };
+window.saveRow = async id => {
+  const ssid = $("e_ssid").value.trim();
+  const pass = $("e_pass").value;
+  if(!ssid || !pass){ toast("SSID and Password are required", false); return; }
+  log(`edit wifi_passwords → ssid="${ssid}" (id ${id.slice(0,8)}…)`);
+  const body = { ssid, bssid: $("e_bssid").value.trim() || null, password: pass, security: $("e_sec").value };
+  editingId = null;
+  const r = await rest(`/wifi_passwords?id=eq.${id}`, "PATCH", body);
+  if(!r.ok){ log("edit failed: " + (r.data?.message||r.status), false); toast("save failed", false); }
+  else { log("saved ✓"); toast("Saved ✓"); await loadData(); }
 };
 
 $("btnAddAdmin").onclick = async () => {
